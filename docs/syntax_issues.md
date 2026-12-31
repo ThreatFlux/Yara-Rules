@@ -999,7 +999,7 @@ rule no_braces {
 include "pe"
 rule wrong_include {
     condition:
-        true
+        pe.number_of_sections > 0
 }
 ```
 
@@ -1008,7 +1008,7 @@ rule wrong_include {
 import "pe"
 rule wrong_include {
     condition:
-        true
+        pe.number_of_sections > 0
 }
 ```
 

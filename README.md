@@ -51,12 +51,12 @@ You need [YARA](https://virustotal.github.io/yara/) 4.x installed (`make check` 
 # Scan a file with one rule file
 yara src/malware/documents/office_macro_downloader.yar /path/to/file
 
-# Scan a directory recursively with every public rule file
-find src -name '*.yar' -not -path 'src/private/*' \
-  -exec yara -w -r {} /path/to/directory \;
+# Scan a directory recursively with every rule file outside src/private
+find src -name '*.yar' -not -path 'src/private/*' -print0 |
+  xargs -0 -I{} yara -w -r {} /path/to/directory
 ```
 
-Run one rule file per `yara` call. Several files include the same private rules, so passing them together fails with `duplicated identifier`.
+Run one rule file per `yara` call. Several files include the same private rules, so passing them together fails with `duplicated identifier`. The command above exits with an error if any rule file fails.
 
 Check the syntax of every rule file, or compile each one to `build/`:
 
@@ -64,6 +64,8 @@ Check the syntax of every rule file, or compile each one to `build/`:
 make test
 make compile
 ```
+
+`make compile` only looks at the rule file itself, so run `make clean` first after you change a rule that others include.
 
 `make test` also scans `/usr/bin` with the known-good `/bin` rules and prints the number of matches.
 
