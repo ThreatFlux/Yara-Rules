@@ -11,10 +11,10 @@ private rule PDF_Structure
     strings:
         $header = "%PDF-"
         $eof_marker = "%%EOF"
-        $startxref = "startxref"
-        $xref = "xref"
-        $trailer = "trailer"
-        $xref_stream = /\/Type\s*\/XRef/  // PDF 1.5+ cross-reference stream
+        $startxref = /startxref\s+[0-9]+\s*%%EOF/       // Pointer to the last cross-reference section
+        $xref = /[\r\n]xref\s+[0-9]+\s+[0-9]+/         // Table marker on its own line, then a subsection
+        $trailer = /trailer\s*<</
+        $xref_stream = /\/Type\s*\/XRef\b/            // PDF 1.5+ cross-reference stream
 
     condition:
         // Header validation
@@ -30,9 +30,11 @@ private rule PDF_Structure
         $eof_marker in (filesize-10..filesize) and  // EOF marker near end
 
         // Required PDF elements
-        $xref and                     // Must have cross-reference table
-        ($trailer or $xref_stream) and  // Must have trailer, or the stream that replaces it
-        $startxref and                // Must have startxref pointer
+        (
+            ($xref and $trailer) or   // Cross-reference table with its trailer,
+            $xref_stream              // or the stream that replaces both
+        ) and
+        $startxref in (filesize-64..filesize) and  // Final startxref pointer
 
         // Basic binary check
         uint8(1) == 0x50 and         // 'P'

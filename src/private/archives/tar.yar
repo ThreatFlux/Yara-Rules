@@ -9,7 +9,8 @@ private rule TAR_Structure
         file_type = "TAR"
 
     condition:
-        // Header validation
+        // Header validation. An archive without files, like empty.tar, is only zero
+        // bytes and has no header, so it does not match.
         uint32be(257) == 0x75737461 and     // "usta" in "ustar"
         uint8(261) == 0x72 and              // "r" in "ustar"
 

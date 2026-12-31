@@ -19,9 +19,6 @@ private rule GZIP_Structure
         // Must have valid footer
         filesize >= 18 and             // Minimum GZIP size: header(10) + footer(8)
 
-        // Check for valid GZIP trailer
-        uint32(filesize-4) != 0 and    // Original file size must not be zero
-
         // OS type must be valid (0-13 or 255)
         (uint8(9) <= 13 or uint8(9) == 255)
 }

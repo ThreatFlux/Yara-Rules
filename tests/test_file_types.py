@@ -21,8 +21,8 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 YARA = shlex.split(os.environ.get("YARA", "yara"))
 
 
-def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0):
-    """A one-page PDF, with a cross-reference table or (PDF 1.5+) stream."""
+def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False):
+    """A one-page PDF, with a cross-reference table, a stream (PDF 1.5+) or both."""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -34,7 +34,8 @@ def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0):
         offsets.append(len(data))
         data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
     start = len(data)
-    if xref_stream:
+    xref_stream_key = b""
+    if xref_stream or hybrid:
         offsets.append(start)
         rows = struct.pack(">BIB", 0, 0, 0)
         rows += b"".join(struct.pack(">BIB", 1, offset, 0) for offset in offsets)
@@ -44,10 +45,12 @@ def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0):
             b"/Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream\nendobj\n"
             % (len(rows), rows)
         )
-    else:
-        data += b"xref\n0 4\n0000000000 65535 f \n"
+        xref_stream_key = b"/XRefStm %d " % start
+    if not xref_stream:
+        start = len(data)
+        data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(offsets) + 1)
         data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-        data += b"trailer\n<< /Size 4 /Root 1 0 R >>\n"
+        data += b"trailer\n<< /Size %d /Root 1 0 R %s>>\n" % (len(offsets) + 1, xref_stream_key)
     return data + b"startxref\n%d\n%%%%EOF\n" % start
 
 
@@ -108,7 +111,14 @@ def patch(data, offset, replacement):
     return data[:offset] + replacement + data[offset + len(replacement):]
 
 
+def cut(data, start, end):
+    """Remove the bytes from the last start marker up to the end marker after it."""
+    first = data.rindex(start)
+    return data[:first] + data[data.index(end, first):]
+
+
 GZIP = gzip.compress(b"hello", mtime=0)
+EMPTY_GZIP = gzip.compress(b"", mtime=0)
 FILLER = bytes([0x20]) * 64
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
 
@@ -121,8 +131,21 @@ CASES = [
             "1.4": pdf(),
             "2.0": pdf(version=b"2.0"),
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
+            "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
+            "CR line ends": pdf().replace(b"\n", b"\r"),
+            "xref stream, CR line ends": pdf(xref_stream=True).replace(b"\n", b"\r"),
+            "updated, two tables and pointers": pdf() + cut(pdf(), b"%PDF", b"xref\n"),
         },
         {
+            "no cross-reference table": cut(pdf(), b"\nxref\n", b"\ntrailer"),
+            "no table, but the word xref": cut(
+                pdf(b"/T (an xref 1 trailer) "), b"\nxref\n", b"\ntrailer"
+            ),
+            "no trailer": cut(pdf(), b"trailer", b"startxref"),
+            "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
+            "xref stream, no final pointer": cut(pdf(xref_stream=True), b"startxref", b"%%EOF"),
+            "updated, only the old pointer": pdf()
+            + cut(cut(pdf(), b"%PDF", b"xref\n"), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
             "version is not a number": pdf(version=b"a.4"),
             "header not at the start": b"\n" + pdf(),
@@ -179,6 +202,9 @@ CASES = [
             "unknown type": ico(kind=3),
             "no images": ico(count=0),
             "image outside the file": ico()[:22],
+            "one of three images outside the file": patch(
+                ico(count=3), 18 + 16, struct.pack("<I", 1 << 20)
+            ),
         },
     ),
     (
@@ -215,10 +241,15 @@ CASES = [
         {
             "unknown OS": patch(GZIP, 9, b"\xff"),
             "Unix": patch(GZIP, 9, b"\x03"),
+            "empty, unknown OS": patch(EMPTY_GZIP, 9, b"\xff"),
+            "empty, Unix": patch(EMPTY_GZIP, 9, b"\x03"),
         },
         {
             "not gzip, byte 9 is 255": patch(FILLER, 9, b"\xff"),
             "unknown OS, reserved flag set": patch(patch(GZIP, 9, b"\xff"), 3, b"\x80"),
+            "empty, unknown OS, reserved flag set": patch(
+                patch(EMPTY_GZIP, 9, b"\xff"), 3, b"\x80"
+            ),
             "undefined OS": patch(GZIP, 9, b"\x64"),
         },
     ),

@@ -20,7 +20,7 @@ private rule ICO_Structure
 
         // Directory entry validation
         (
-            for any i in (0..uint16(4)-1):    // For each declared image
+            for all i in (0..uint16(4)-1):    // For each declared image
             (
                 // Width and height (bytes 6 and 7) can hold any value: 0 means 256 pixels
 
