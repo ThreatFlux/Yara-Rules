@@ -142,8 +142,10 @@ CASES = [
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
             "CR line ends": pdf().replace(b"\n", b"\r"),
-            "xref stream, CR line ends": pdf(xref_stream=True).replace(b"\n", b"\r"),
-            "xref stream, comment in the type": pdf(xref_stream=True).replace(
+            "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True).replace(
+                b"\n", b"\r"
+            ),
+            "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
             ),
             "updated, two tables and pointers": updated_pdf(),
@@ -155,7 +157,9 @@ CASES = [
             ),
             "no trailer": cut(pdf(), b"trailer", b"startxref"),
             "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
-            "xref stream, no final pointer": cut(pdf(xref_stream=True), b"startxref", b"%%EOF"),
+            "xref stream, no final pointer": cut(
+                pdf(version=b"1.7", xref_stream=True), b"startxref", b"%%EOF"
+            ),
             "updated, only the old pointer": cut(updated_pdf(), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
             "version is not a number": pdf(version=b"a.4"),

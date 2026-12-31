@@ -81,7 +81,9 @@ check:
 	@echo "Checking YARA installation..."
 	@command -v $(YARA) >/dev/null 2>&1 || { echo "YARA not found. Please install YARA first."; exit 1; }
 	@command -v $(YARAC) >/dev/null 2>&1 || { echo "YARAC not found. Please install YARA first."; exit 1; }
+	@command -v python3 >/dev/null 2>&1 || { echo "Python 3 not found. The file-type tests need it."; exit 1; }
 	@echo "YARA version: $$($(YARA) --version)"
+	@echo "$$(python3 --version)"
 	@echo "All dependencies satisfied."
 
 # Help target
@@ -94,7 +96,7 @@ help:
 	@echo "  make clean     - Remove compiled rules"
 	@echo "  make scan      - Scan a target with all rules"
 	@echo "                   Usage: make scan TARGET=/path/to/file [THREADS=4]"
-	@echo "  make check     - Check if YARA is installed correctly"
+	@echo "  make check     - Check if YARA and Python 3 are installed"
 	@echo "  make report    - Generate a summary of all rules"
 	@echo "  make help      - Show this help message"
 

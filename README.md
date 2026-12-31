@@ -46,7 +46,7 @@ Many rule files use a relative `include` to pull in the private rules they need,
 
 ## How to Use
 
-You need [YARA](https://virustotal.github.io/yara/) 4.x installed (`make check` tells you whether it is).
+You need [YARA](https://virustotal.github.io/yara/) 4.x installed, and Python 3 to run the file-type tests (`make check` tells you whether both are there).
 
 ```bash
 # Scan a file with one rule file
