@@ -22,11 +22,13 @@ private rule PNG_Structure
         uint32be(20) != 0 and             // Height > 0
 
         // Valid bit depth (1, 2, 4, 8, or 16)
-        uint8(24) == 1 or
-        uint8(24) == 2 or
-        uint8(24) == 4 or
-        uint8(24) == 8 or
-        uint8(24) == 16 and
+        (
+            uint8(24) == 1 or
+            uint8(24) == 2 or
+            uint8(24) == 4 or
+            uint8(24) == 8 or
+            uint8(24) == 16
+        ) and
 
         // Valid color type (0, 2, 3, 4, 6)
         uint8(25) <= 6 and
