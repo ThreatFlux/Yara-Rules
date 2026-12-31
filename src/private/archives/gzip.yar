@@ -17,7 +17,7 @@ private rule GZIP_Structure
         uint8(3) & 0xE0 == 0 and       // Reserved flags must be zero
 
         // Must have valid footer
-        filesize >= 18 and             // Minimum GZIP size: header(10) + footer(8)
+        filesize >= 20 and             // Header(10) + end block of an empty stream(2) + footer(8)
 
         // OS type must be valid (0-13 or 255)
         (uint8(9) <= 13 or uint8(9) == 255)

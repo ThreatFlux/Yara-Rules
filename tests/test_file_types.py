@@ -167,6 +167,7 @@ CASES = [
         },
         {
             "no cross-reference table": cut(pdf(), b"\nxref\n", b"\ntrailer"),
+            "table without entries": cut(pdf(), b"0000000000 65535 f", b"trailer"),
             "no table, but the word xref": cut(
                 pdf(b"/T (an xref 1 trailer) "), b"\nxref\n", b"\ntrailer"
             ),
@@ -218,6 +219,8 @@ CASES = [
             "II with a big-endian 42": patch(tiff("<"), 2, b"\x00\x2a"),
             "MM with a little-endian 42": patch(tiff(">"), 2, b"\x2a\x00"),
             "directory outside the file": tiff("<")[:10],
+            "directory cut off, little-endian": tiff("<")[:-5],
+            "directory cut off, big-endian": tiff(">")[:-5],
         },
     ),
     (
@@ -234,6 +237,7 @@ CASES = [
             "unknown type": ico(kind=3),
             "no images": ico(count=0),
             "image outside the file": ico()[:22],
+            "image cut off by one byte": ico()[:-1],
             "one of three images outside the file": patch(
                 ico(count=3), 18 + 16, struct.pack("<I", 1 << 20)
             ),
@@ -266,6 +270,7 @@ CASES = [
             "invalid depth": png(depth=3),
             "invalid colour type": png(colour=5),
             "invalid filter method": png(filter_method=1),
+            "no IDAT chunk": png()[:33] + png()[-12:],
             "no IEND chunk": png()[:-12],
         },
     ),
@@ -285,6 +290,9 @@ CASES = [
                 patch(EMPTY_GZIP, 9, b"\xff"), 3, b"\x80"
             ),
             "undefined OS": patch(GZIP, 9, b"\x64"),
+            "header and trailer without a compressed stream": patch(
+                EMPTY_GZIP[:10] + EMPTY_GZIP[-8:], 9, b"\x03"
+            ),
         },
     ),
 ]

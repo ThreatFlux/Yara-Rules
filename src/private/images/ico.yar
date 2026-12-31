@@ -31,7 +31,8 @@ private rule ICO_Structure
                 // Valid size and offset
                 uint32(14 + (i * 16)) > 0 and     // Size must be non-zero
                 uint32(18 + (i * 16)) > 0 and     // Offset must be non-zero
-                uint32(18 + (i * 16)) < filesize  // Offset must be within file
+                // The whole image must be within the file
+                uint32(18 + (i * 16)) + uint32(14 + (i * 16)) <= filesize
             )
         ) and
 

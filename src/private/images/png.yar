@@ -8,6 +8,9 @@ private rule PNG_Structure
         version = "1.1"
         file_type = "PNG"
 
+    strings:
+        $idat = "IDAT"
+
     condition:
         // Signature validation
         uint32be(0) == 0x89504E47 and     // PNG magic
@@ -43,6 +46,9 @@ private rule PNG_Structure
 
         // Interlace method must be 0 or 1
         uint8(28) <= 1 and
+
+        // At least one image data chunk
+        $idat in (37..filesize-20) and
 
         // Must end with IEND chunk
         uint32be(filesize-8) == 0x49454E44   // "IEND"
