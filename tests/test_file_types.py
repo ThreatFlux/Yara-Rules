@@ -163,6 +163,9 @@ def gzip_fields(flags, content=EMPTY_GZIP[10:], name=b"a", comment=b"a comment")
     return data + content
 
 
+# Compressed image data whose length starts with the byte 4
+LARGE_IMAGE = b"\x78\x01" + bytes((64 << 20) - 2)
+
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
 
 # rule file, rule name, samples that must match, samples that must not match
@@ -207,6 +210,28 @@ CASES = [
             "xref stream, percent signs in the strings before the type": pdf(
                 version=b"1.7", xref_stream=True
             ).replace(b"<< /Type /XRef", b"<< /ID [(100% \\) (a)) (%b\n%c)] /Type /XRef"),
+            "xref stream, nested values after the type": pdf(
+                version=b"1.7", xref_stream=True
+            ).replace(
+                b"/Type /XRef",
+                b"/Type /XRef /ID [<00ff> (a>>\\) (b))] /DecodeParms << /Columns 6 /X << >> >> % >>\n",
+            ),
+            "xref stream, comment before the data": pdf(version=b"1.7", xref_stream=True).replace(
+                b">>\nstream\n", b">> % data\n stream\r\n"
+            ),
+            **{
+                f"xref stream, {count} sections": pdf(version=b"1.7", xref_stream=True).replace(
+                    b"/Type /XRef",
+                    b"/Type /XRef /Index [0 5" + b" 99999 1" * count + b"]",
+                )
+                for count in (100, 500, 1900)
+            },
+            **{
+                f"xref stream, {count} more bytes in the dictionary": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", b"/Type /XRef /X (" + b"x" * count + b")")
+                for count in range(16)
+            },
             "updated, two tables and pointers": updated_pdf(),
         },
         {
@@ -241,6 +266,21 @@ CASES = [
             "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
             "xref stream, no final pointer": cut(
                 pdf(version=b"1.7", xref_stream=True), b"startxref", b"%%EOF"
+            ),
+            "xref stream dictionary without its stream": cut(
+                pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
+            ),
+            "xref stream dictionary without its stream, before another stream": cut(
+                pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
+            ).replace(
+                b"startxref",
+                b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\nstartxref",
+            ),
+            "xref stream data only in a comment": cut(
+                pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
+            ).replace(b"endobj\nstartxref", b"% stream\n% endstream\nendobj\nstartxref"),
+            "xref stream without an end": pdf(version=b"1.7", xref_stream=True).replace(
+                b"endstream\n", b""
             ),
             "updated, only the old pointer": cut(updated_pdf(), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
@@ -352,6 +392,17 @@ CASES = [
                 for count in (2, 3, 4, 5, 6, 7, 8, 9, 20)
             },
             "an empty IDAT chunk before the image data": png(extra=png_chunk(b"IDAT", b"")),
+            **{
+                f"{count} text chunks, then 64 MiB of image data": png(
+                    image=False,
+                    extra=png_chunk(b"tEXt", b"Title\x00x") * count + png_chunk(b"IDAT", LARGE_IMAGE),
+                )
+                for count in (8, 9)
+            },
+            "text with 2,000 times IDAT after nine chunks, then an image": png(
+                extra=png_chunk(b"tEXt", b"Title\x00x") * 9
+                + png_chunk(b"tEXt", b"Comment\x00" + b"IDAT" * 2000)
+            ),
             "text after the image": png()[:-12] + png_chunk(b"tEXt", b"Title\x00x") + png()[-12:],
         },
         {
@@ -392,6 +443,13 @@ CASES = [
                     extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks") * count,
                 )
                 for count in range(2, 16)
+            },
+            **{
+                f"IDAT chunk without compressed data, after {count} text chunks": png(
+                    image=False,
+                    extra=png_chunk(b"tEXt", b"Title\x00x") * count + png_chunk(b"IDAT", b"data"),
+                )
+                for count in (0, 8, 9)
             },
             "empty IDAT chunk": png(image=False, extra=png_chunk(b"IDAT", b"")),
             "IDAT chunk longer than the file": patch(png(), 33, b"\x00\x00\x10\x00"),

@@ -21,6 +21,10 @@ private rule PDF_Structure
         // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
         // is in a string, which is in round brackets.
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
+        // The end of a dictionary with the start of its data, and what ends the data and the object
+        $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
+        $endstream = "endstream"
+        $endobj = "endobj"
 
     condition:
         // Header validation
@@ -38,7 +42,16 @@ private rule PDF_Structure
         // Required PDF elements
         (
             ($xref and $trailer) or   // Cross-reference table with its trailer,
-            $xref_stream              // or the stream that replaces both
+            // or the stream that replaces both. Its data has to start before the object ends,
+            // at most 16 KB after its type. An object with data goes on for more than 16 bytes
+            // after that start, so steps of 16 bytes find a place between both.
+            for any x in (@xref_stream[#xref_stream]) : (
+                $endstream in (x..filesize) and
+                for any i in (1..1024) : (
+                    $data in (x..x + 16 * i) and
+                    not $endobj in (x..x + 16 * i)
+                )
+            )
         ) and
         $startxref and                // Final startxref pointer
 

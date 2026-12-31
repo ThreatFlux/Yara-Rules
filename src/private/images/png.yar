@@ -9,8 +9,9 @@ private rule PNG_Structure
         file_type = "PNG"
 
     strings:
-        // "IDAT" behind the four bytes of a length below 64 MB, which text does not have
-        $idat = { (00 | 01 | 02 | 03) ?? ?? ?? 49 44 41 54 }
+        // "IDAT" between a length and the first byte of the compressed data, which names the
+        // method (8) and the size of the window
+        $idat = { ?? ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
 
     condition:
         // Signature validation
@@ -74,8 +75,10 @@ private rule PNG_Structure
                             c + 12 + uint32be(c),
                             c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c))
                         ) : (
-                            // "IDAT", with data that ends before the IEND chunk
+                            // "IDAT", with data that ends before the IEND chunk. The first
+                            // byte is the same as in $idat.
                             uint32be(d + 4) == 0x49444154 and
+                            (uint8(d + 8) & 0x8F) == 0x08 and
                             uint32be(d) > 0 and
                             uint32be(d) <= filesize - 24 - d
                         )
