@@ -45,12 +45,6 @@ private rule PNG_Structure
             )
         ) and
 
-        // Indexed color needs a palette before the image data, with 1 to 256 colors of 3 bytes
-        (
-            uint8(25) != 3 or
-            (uint32be(@palette) > 0 and uint32be(@palette) <= 768 and uint32be(@palette) % 3 == 0)
-        ) and
-
         // Compression method must be 0
         uint8(26) == 0 and
 
@@ -91,7 +85,6 @@ private rule PNG_Structure
                             uint32be(d + 4) == 0x49444154 and
                             (uint8(d + 8) & 0x8F) == 0x08 and
                             uint32be(d) > 0 and
-                            (uint8(25) != 3 or @palette < d) and
                             d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) <= filesize and
                             (
                                 uint32be(d + 16 + uint32be(d)) == 0x49444154 or
@@ -127,7 +120,6 @@ private rule PNG_Structure
                             c >= b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
                                 uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) and
                             uint32be(c) > 0 and
-                            (uint8(25) != 3 or @palette < c) and
                             c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c)) <= filesize and
                             (
                                 uint32be(c + 16 + uint32be(c)) == 0x49444154 or
@@ -137,6 +129,70 @@ private rule PNG_Structure
                                     uint8(c + 16 + uint32be(c)) <= 0x7A
                                 )
                             )
+                        )
+                    )
+                )
+            )
+        ) and
+
+        // Indexed color needs a palette before the image data, with 1 to 256 colors of 3 bytes
+        (
+            uint8(25) != 3 or
+
+            // The palette is one of the first seven chunks. The image data is one of the three
+            // chunks behind it, or follows later.
+            for any a in (
+                33,
+                45 + uint32be(33),
+                57 + uint32be(33) + uint32be(45 + uint32be(33))
+            ) : (
+                for any b in (
+                    a,
+                    a + 12 + uint32be(a),
+                    a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))
+                ) : (
+                    for any c in (
+                        b,
+                        b + 12 + uint32be(b),
+                        b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))
+                    ) : (
+                        uint32be(c + 4) == 0x504C5445 and    // "PLTE"
+                        uint32be(c) > 0 and uint32be(c) <= 768 and uint32be(c) % 3 == 0 and
+                        for any d in (c + 12 + uint32be(c)) : (
+                            uint32be(d + 4) == 0x49444154 or
+                            uint32be(d + 16 + uint32be(d)) == 0x49444154 or
+                            uint32be(
+                                d + 28 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                            ) == 0x49444154 or
+                            $idat in (
+                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))..filesize
+                            ) or
+                            $large_idat in (
+                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))..filesize
+                            )
+                        )
+                    )
+                )
+            ) or
+
+            // Later, a palette is what looks like one and is followed by another chunk
+            for any a in (
+                69 + uint32be(33) + uint32be(45 + uint32be(33)) +
+                uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
+            ) : (
+                for any i in (1..1000) : (
+                    for any c in (@palette[i], @palette[#palette + 1 - i]) : (
+                        // From the seventh chunk on
+                        c >= a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
+                            uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))) and
+                        uint32be(c) > 0 and uint32be(c) <= 768 and uint32be(c) % 3 == 0 and
+                        for any d in (c + 12 + uint32be(c)) : (
+                            d + 12 + uint32be(d) <= filesize and
+                            (
+                                uint32be(d + 4) == 0x49444154 or
+                                (uint8(d + 4) >= 0x61 and uint8(d + 4) <= 0x7A)
+                            ) and
+                            ($idat in (d..filesize) or $large_idat in (d..filesize))
                         )
                     )
                 )

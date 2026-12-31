@@ -116,6 +116,15 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True, palet
     return data + png_chunk(b"IEND", b"")
 
 
+TITLE = png_chunk(b"tEXt", b"Title\x00x")
+# The start of a palette, or a whole one, that is only part of the data of another chunk
+FALSE_PALETTES = {
+    "a private chunk": png_chunk(b"prVt", b"\x00\x00\x00\x00PLTE"),
+    "private data with colours": png_chunk(b"prVt", b"x" + png_chunk(b"PLTE", bytes(3))),
+    "a text": png_chunk(b"tEXt", b"Title\x00PLTE"),
+}
+
+
 def png_with_decoys(decoys, place):
     """Build an image behind nine or more chunks, with another chunk at one of three places."""
     titles = png_chunk(b"tEXt", b"Title\x00x") * 9
@@ -276,11 +285,24 @@ CASES = [
                             ("a header", b"%PDF-1.4"),
                             ("the end of a dictionary", b"<< /A 1 >> endobj"),
                             ("the end of a stream", b"stream endstream endobj"),
+                            ("a whole dictionary", b"/Type /XRef >> endobj"),
                         ]
                     ),
                     ("spaces before endstream", b"endstream\n", b"  endstream\n"),
                     ("endstream behind the data", b"\nendstream\n", b"endstream\n"),
-                    ("endobj in a string", b"/XRef /Size", b"/XRef /X (endobj) /Size"),
+                    *(
+                        (
+                            f"{text} in a string",
+                            b"/XRef /Size",
+                            b"/XRef\n/X (%b) /Size" % text.encode(),
+                        )
+                        for text in (
+                            "endobj",
+                            ">> endobj",
+                            "endstream endobj",
+                            "/Type /XRef >> endobj",
+                        )
+                    ),
                     ("a comment behind its data", b"endstream\n", b"endstream % end\n"),
                     ("endobj on the line of endstream", b"endstream\nendobj", b"endstream endobj"),
                     ("CR LF line ends", b"endstream\nendobj\n", b"endstream\r\nendobj\r\n"),
@@ -451,6 +473,15 @@ CASES = [
                 colour=3, extra=png_chunk(b"tEXt", b"Title\x00x") * 9
             ),
             "truecolour with a palette": png(palette=bytes(6)),
+            **{
+                f"palette behind {count} text chunks and the word PLTE in {name}": patch(
+                    png(extra=TITLE * count + data + png_chunk(b"PLTE", bytes(3)) + TITLE * after),
+                    25,
+                    b"\x03",
+                )
+                for name, data in FALSE_PALETTES.items()
+                for count, after in ((0, 0), (0, 1), (5, 2), (6, 9), (9, 0), (9, 9))
+            },
             "text with the word IDAT, then an image": png(
                 extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
             ),
@@ -501,6 +532,13 @@ CASES = [
                     ("palette with 257 colours", png_chunk(b"PLTE", bytes(771))),
                 ]
                 for count in (0, 9)
+            },
+            **{
+                f"indexed colours, {count} text chunks, PLTE only in {name}": patch(
+                    png(extra=TITLE * count + data), 25, b"\x03"
+                )
+                for name, data in FALSE_PALETTES.items()
+                for count in (0, 6, 9)
             },
             **{
                 f"indexed colours, palette behind the image, {count} text chunks": patch(

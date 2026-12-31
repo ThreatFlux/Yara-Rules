@@ -23,12 +23,12 @@ private rule PDF_Structure
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        // The end of an object with data, not in a comment, where a space comes before it
-        $stream_end = /([^ \t%]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj/
+        // The end of an object with data, not in a comment, where a space comes before it, or in a string
+        $stream_end = /([^ \t%(]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj/
         // The same, the end of any other object, or the header as the first of all
-        $object_end = /^%PDF-|([^ \t%]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[\r\n]([^%\r\n]{0,255}>>)?[ \t\x00]*endobj/
-        // An object of that type without data, on one line
-        $no_data = /\/Type\s*\/XRef[^%\r\n]{0,255}>>[ \t\x00]*endobj/
+        $object_end = /^%PDF-|([^ \t%(]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[\r\n]([^%(\r\n]{0,255}>>)?[ \t\x00]*endobj/
+        // An object of that type without data, on one line and not in a comment or a string
+        $no_data = /[\r\n][^%(\r\n]{0,255}\/Type[ \t\x00]*\/XRef[^%(\r\n]{0,255}>>[ \t\x00]*endobj/
 
     condition:
         // Header validation
