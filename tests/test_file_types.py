@@ -279,7 +279,7 @@ CASES = [
                     b"/Type /XRef",
                     b"/Type /XRef /Index [0 5" + b" 99999 1" * count + b"]",
                 )
-                for count in (100, 500, 1900)
+                for count in (10, 40, 50, 60, 100, 500, 1900)
             },
             **{
                 f"xref stream, {count} more bytes in the dictionary": pdf(
@@ -392,6 +392,18 @@ CASES = [
             "xref stream type only in a comment": pdf(version=b"1.7", xref_stream=True).replace(
                 b"<< /Type /XRef", b"<< % /Type /XRef\n"
             ),
+            **{
+                f"xref stream type only on a line of a string, {name}": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", b"/Note (" + text + b")")
+                for name, text in [
+                    ("text behind it", b"one\n/Type /XRef\ntwo"),
+                    ("at its end", b"one\n/Type /XRef"),
+                    ("another string behind it", b"one\n/Type /XRef\n(two) three"),
+                    ("a string before it", b"(one)\n/Type /XRef /X (\\)) three"),
+                    ("a comment behind it", b"one\n/Type /XRef\n% two\n"),
+                ]
+            },
             "another type that starts like that of an xref stream": pdf(
                 version=b"1.7", xref_stream=True
             ).replace(b"/Type /XRef", b"/ID [(50%)] /Type /XRef-Old"),
@@ -595,6 +607,16 @@ CASES = [
                         ),
                     ),
                     (
+                        "behind the palette and nine text chunks",
+                        indexed_png(TITLE * 9 + PALETTE + PRIVATE_IMAGE + TITLE * 9),
+                    ),
+                    (
+                        "between a palette and nine text chunks, and at the end",
+                        behind_image(
+                            indexed_png(PALETTE + PRIVATE_IMAGE + TITLE * 9), PRIVATE_IMAGE + TITLE
+                        ),
+                    ),
+                    (
                         "behind the image with a palette, then two text chunks",
                         behind_image(indexed_png(TITLE * 9 + PALETTE), PRIVATE_IMAGE + TITLE * 2),
                     ),
@@ -677,6 +699,19 @@ CASES = [
                 + png_chunk(b"PLTE", bytes(3))
                 + png_chunk(b"IEND", b"")
                 for count in (0, 9)
+            },
+            **{
+                f"indexed colours, {count} text chunks, palette behind the image, {name}": (
+                    behind_image(indexed_png(TITLE * count), TITLE + chunks)
+                )
+                for count in (0, 1, 6, 9)
+                for name, chunks in [
+                    ("then another image", PALETTE + PRIVATE_IMAGE),
+                    ("then text and another image", PALETTE + TITLE * 2 + PRIVATE_IMAGE + TITLE),
+                    ("then much text and another image", PALETTE + TITLE * 9 + PRIVATE_IMAGE),
+                    ("between two images", PRIVATE_IMAGE + PALETTE + PRIVATE_IMAGE * 2 + TITLE),
+                    ("then the word IDAT", PALETTE + png_chunk(b"prVt", b"\0\0\0\1IDATx")),
+                ]
             },
             **{
                 f"depth {depth} is not allowed for colour type {colour}": png(depth, colour)

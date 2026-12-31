@@ -19,8 +19,13 @@ private rule PDF_Structure
         $xref = /[\r\n][\s\x00]*xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
         $trailer = /[\r\n][\s\x00]*trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
         // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
-        // is in a string, which is in round brackets.
-        $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
+        // is in a string, which is in round brackets. The type is not in a string that starts
+        // on an earlier line either: each bracket from there to the data has its partner.
+        $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00<>\[\]{}\/][^()%]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))[^()%]*)*>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
+        // A match can only be about 1,000 bytes long. In a longer dictionary, the long part is
+        // the list of object numbers, and the type is only checked on its own.
+        $xref_type = /\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
+        $long_index = /\/Index[\s\x00]*\[[0-9\s\x00]{400}/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
         // The end of an object with data, which the next object or section has to follow.
@@ -50,12 +55,18 @@ private rule PDF_Structure
             // or the stream that replaces both. An object goes from one end to the next, and
             // its data has to start and end in it. The cross-reference stream is near the end
             // of the file, so this looks at the last 2,000 ends.
-            $xref_stream and $data and $stream_end and
+            $xref_type and $data and $stream_end and
             for any i in (0..2000) : (
                 for any end in (@object_end[#object_end - i]) : (
                     // "ends" is a shortcut, because the string is slower
                     (uint32be(end + 1) == 0x656E6473 or $stream_end at end) and
-                    $xref_stream in (@object_end[#object_end - i - 1]..end) and
+                    (
+                        $xref_stream in (@object_end[#object_end - i - 1]..end) or
+                        (
+                            $long_index in (@object_end[#object_end - i - 1]..end) and
+                            $xref_type in (@object_end[#object_end - i - 1]..end)
+                        )
+                    ) and
                     $data in (@object_end[#object_end - i - 1]..end)
                 )
             )

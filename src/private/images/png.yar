@@ -154,7 +154,8 @@ private rule PNG_Structure
             uint8(25) != 3 or
 
             // The palette is one of the first seven chunks. The image data is one of the three
-            // chunks behind it, or follows later.
+            // chunks behind it, or follows later: from there on, outside of the embedded images,
+            // which are between a start and the next end.
             for any a in (
                 33,
                 45 + uint32be(33),
@@ -173,17 +174,39 @@ private rule PNG_Structure
                         uint32be(c + 4) == 0x504C5445 and    // "PLTE"
                         uint32be(c) > 0 and uint32be(c) % 3 == 0 and
                         uint32be(c) <= 3 * (1 << uint8(24)) and
-                        for any d in (c + 12 + uint32be(c)) : (
-                            uint32be(d + 4) == 0x49444154 or
-                            uint32be(d + 16 + uint32be(d)) == 0x49444154 or
-                            uint32be(
-                                d + 28 + uint32be(d) + uint32be(d + 12 + uint32be(d))
-                            ) == 0x49444154 or
-                            $idat in (
-                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))..filesize
+                        (
+                            for any d in (c + 12 + uint32be(c)) : (
+                                uint32be(d + 4) == 0x49444154 or
+                                uint32be(d + 16 + uint32be(d)) == 0x49444154 or
+                                uint32be(
+                                    d + 28 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                                ) == 0x49444154
                             ) or
-                            $large_idat in (
-                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))..filesize
+                            for any d in (c + 12 + uint32be(c)) : (
+                                // More than IEND follows
+                                d + 48 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
+                                    uint32be(
+                                        d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                                    ) < filesize
+                            ) and
+                            (
+                                ($large_idat in (c..filesize) and filesize > 512MB) or
+                                for any n in (0..50) : (
+                                    (
+                                        (n == 0 or @iend[n] < c) and
+                                        (
+                                            $idat in (c..@start[n + 2]) or
+                                            (#start == n + 1 and $idat in (c..filesize))
+                                        )
+                                    ) or
+                                    (
+                                        @iend[n] > c and
+                                        (
+                                            $idat in (@iend[n]..@start[n + 2]) or
+                                            (#start == n + 1 and $idat in (@iend[n]..filesize))
+                                        )
+                                    )
+                                )
                             )
                         )
                     )
@@ -209,7 +232,53 @@ private rule PNG_Structure
                             uint32be(d + 4) == 0x49444154 or
                             (uint8(d + 4) >= 0x61 and uint8(d + 4) <= 0x7A)
                         ) and
-                        ($idat in (d..filesize) or $large_idat in (d..filesize))
+                        // The image data is one of the six chunks behind it, or follows later
+                        (
+                            for any e in (
+                                d,
+                                d + 36 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
+                                    uint32be(
+                                        d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                                    )
+                            ) : (
+                                uint32be(e + 4) == 0x49444154 or
+                                uint32be(e + 16 + uint32be(e)) == 0x49444154 or
+                                uint32be(
+                                    e + 28 + uint32be(e) + uint32be(e + 12 + uint32be(e))
+                                ) == 0x49444154
+                            ) or
+                            for any e in (
+                                d + 36 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
+                                    uint32be(
+                                        d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                                    )
+                            ) : (
+                                // More than IEND follows
+                                e + 48 + uint32be(e) + uint32be(e + 12 + uint32be(e)) +
+                                    uint32be(
+                                        e + 24 + uint32be(e) + uint32be(e + 12 + uint32be(e))
+                                    ) < filesize
+                            )
+                        )
+                    ) and
+                    (
+                        ($large_idat in (c..filesize) and filesize > 512MB) or
+                        for any n in (0..50) : (
+                            (
+                                (n == 0 or @iend[n] < c) and
+                                (
+                                    $idat in (c..@start[n + 2]) or
+                                    (#start == n + 1 and $idat in (c..filesize))
+                                )
+                            ) or
+                            (
+                                @iend[n] > c and
+                                (
+                                    $idat in (@iend[n]..@start[n + 2]) or
+                                    (#start == n + 1 and $idat in (@iend[n]..filesize))
+                                )
+                            )
+                        )
                     ) and
                     // Not in an image inside another chunk, as above
                     (
