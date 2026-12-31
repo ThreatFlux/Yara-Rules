@@ -994,6 +994,8 @@ rule no_braces {
 
 ## 46. Using 'include' instead of 'import'
 
+`include` reads another rule file, so YARA looks for a file named `pe` instead of loading the module. This example assumes there is no such file.
+
 **Broken**
 ```yara
 include "pe"
