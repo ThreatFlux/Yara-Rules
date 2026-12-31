@@ -18,7 +18,7 @@ import zlib
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "src"
-YARA = shlex.split(os.environ.get("YARA", "yara"))
+YARA = shlex.split(os.environ.get("YARA", "")) or ["yara"]
 
 
 def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False):
@@ -271,12 +271,18 @@ CASES = [
 ]
 
 
-def scan(rule_file, rule, sample):
-    result = subprocess.run(
-        [*YARA, "-w", str(rule_file), str(sample)], capture_output=True, text=True, check=False
-    )
+def scan(rule_file, rule, sample, description):
+    """Report whether the rule matches; description names the scan if it fails."""
+    command = [*YARA, "-w", str(rule_file), str(sample)]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+    except OSError as error:
+        sys.exit(
+            f"Cannot run '{YARA[0]}': {error.strerror}. Install YARA, or set YARA to its path, "
+            "for example: make test-file-types YARA=/opt/yara/bin/yara"
+        )
     if result.returncode != 0:
-        sys.exit(f"{shlex.join(YARA)} failed on {rule_file}:\n{result.stderr}")
+        sys.exit(f"{shlex.join(YARA)} failed on {description}:\n{result.stderr}")
     return any(line.split(" ", 1)[0] == rule for line in result.stdout.splitlines())
 
 
@@ -293,7 +299,8 @@ def main():
                 for name, data in samples.items():
                     sample.write_bytes(data)
                     checks += 1
-                    if scan(rule_file, "Check", sample) != expected:
+                    description = f"{path}, {rule}, sample '{name}'"
+                    if scan(rule_file, "Check", sample, description) != expected:
                         failures += 1
                         wanted = "should match" if expected else "should not match"
                         print(f"FAIL {rule}: {name} {wanted}")
