@@ -817,11 +817,18 @@ CASES = [
                 image=False, extra=png_chunk(b"tEXt", b"Comment\x00IDAT")
             ),
             **{
+                f"{count} text chunks, empty IDAT, {between} more, then palette": indexed_png(
+                    TITLE * count + png_chunk(b"IDAT", b"") + TITLE * between + PALETTE
+                )
+                for count in (0, 1, 6, 9, 20)
+                for between in (0, 5, 9)
+            },
+            **{
                 f"{count} text chunks, image, {between} more, palette and {name}": behind_image(
                     indexed_png(TITLE * count), TITLE * between + PALETTE + data
                 )
                 for count in (0, 1, 5, 6, 7, 9, 20)
-                for between in (0, 1, 2, 4)
+                for between in (0, 1, 2, 4, 5, 9, 20)
                 for name, data in [
                     ("nothing", b""),
                     ("an empty image chunk", png_chunk(b"IDAT", b"")),

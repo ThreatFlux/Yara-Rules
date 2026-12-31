@@ -13,6 +13,8 @@ private rule PNG_Structure
         // method (8) and the size of the window. A length below 512 MB starts with a byte that
         // is not in text, so only the other string can match text.
         $idat = { (0? | 1?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        // All IDAT headers, including empty chunks, for palette ordering.
+        $idat_header = { (0? | 1? | 2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 }
         $large_idat = { (2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
         // The start of an image, and its last chunk. Both are also there for an image that is
         // inside a chunk, such as a thumbnail.
@@ -276,28 +278,36 @@ private rule PNG_Structure
                             )
                         )
                     ) and
-                    // Not one of the five chunks behind the start of image data
+                    // No earlier plausible outer IDAT, even when many ancillary chunks
+                    // separate it from this palette. The first seven chunks were already
+                    // walked above, so ignore signatures inside their payloads here.
                     not (
-                        for any k in (1..1000) : (
-                            for any d in (
-                                @idat[k] + 12 + uint32be(@idat[k]),
-                                @idat[k] + 36 + uint32be(@idat[k]) +
-                                    uint32be(@idat[k] + 12 + uint32be(@idat[k])) +
-                                    uint32be(
-                                        @idat[k] + 24 + uint32be(@idat[k]) +
-                                        uint32be(@idat[k] + 12 + uint32be(@idat[k]))
-                                    ),
-                                @idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k]),
-                                @idat[#idat + 1 - k] + 36 + uint32be(@idat[#idat + 1 - k]) +
-                                    uint32be(@idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k])) +
-                                    uint32be(
-                                        @idat[#idat + 1 - k] + 24 + uint32be(@idat[#idat + 1 - k]) +
-                                        uint32be(@idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k]))
-                                    )
+                        for any k in (1..#idat_header) : (
+                            @idat_header[k] < c and
+                            @idat_header[k] + 24 + uint32be(@idat_header[k]) +
+                                uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) <= filesize and
+                            (
+                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x49444154 or
+                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x49454E44 or
+                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x504C5445 or
+                                (
+                                    uint8(@idat_header[k] + 16 + uint32be(@idat_header[k])) >= 0x61 and
+                                    uint8(@idat_header[k] + 16 + uint32be(@idat_header[k])) <= 0x7A
+                                )
+                            ) and
+                            for any a in (
+                                69 + uint32be(33) + uint32be(45 + uint32be(33)) +
+                                    uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
                             ) : (
-                                d == c or
-                                d + 12 + uint32be(d) == c or
-                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) == c
+                                @idat_header[k] >= a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
+                                    uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
+                            ) and
+                            (
+                                not $iend in (@idat_header[k]..filesize-13) or
+                                for any n in (0..50) : (
+                                    (n == 0 or @iend[n] < @idat_header[k]) and
+                                    @idat_header[k] < @start[n + 2]
+                                )
                             )
                         )
                     ) and
