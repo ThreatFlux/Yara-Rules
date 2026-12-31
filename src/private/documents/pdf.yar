@@ -23,12 +23,12 @@ private rule PDF_Structure
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        // The end of an object with data. "endstream" can stand right behind the data, and
-        // "endobj" behind a dictionary. There they look like the end of a word in a comment or a
-        // string, but those do not go on with the next object or section on a new line.
-        $stream_end = /[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
+        // The end of an object with data, which the next object or section has to follow.
+        // Otherwise it is text in a string or in a comment. At the start of a line it is not in
+        // a comment, so there the next object can also be on the same line.
+        $stream_end = /[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
         // The same, the end of any other object, or the header as the first of all
-        $object_end = /^%PDF-|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
+        $object_end = /^%PDF-|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
 
     condition:
         // Header validation

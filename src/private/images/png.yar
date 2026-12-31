@@ -14,6 +14,8 @@ private rule PNG_Structure
         // is not in text, so only the other string can match text.
         $idat = { (0? | 1?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
         $large_idat = { (2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        // The last chunk of an image
+        $iend = { 00 00 00 00 49 45 4E 44 AE 42 60 82 }
         // A palette of at most 1,023 bytes
         $palette = { 00 00 (00 | 01 | 02 | 03) ?? 50 4C 54 45 }
 
@@ -128,6 +130,12 @@ private rule PNG_Structure
                                     uint8(c + 16 + uint32be(c)) >= 0x61 and
                                     uint8(c + 16 + uint32be(c)) <= 0x7A
                                 )
+                            ) and
+                            // Not in an image inside another chunk, which has an end of its
+                            // own. One such chunk can be right behind the image data.
+                            (
+                                c + 36 + uint32be(c) + uint32be(c + 12 + uint32be(c)) == filesize or
+                                not $iend in (c..filesize-13)
                             )
                         )
                     )
@@ -192,7 +200,13 @@ private rule PNG_Structure
                                 uint32be(d + 4) == 0x49444154 or
                                 (uint8(d + 4) >= 0x61 and uint8(d + 4) <= 0x7A)
                             ) and
-                            ($idat in (d..filesize) or $large_idat in (d..filesize))
+                            ($idat in (d..filesize) or $large_idat in (d..filesize)) and
+                            // Not in an image inside another chunk. One such chunk can be right
+                            // before or behind the image data.
+                            (
+                                d + 36 + uint32be(d) + uint32be(d + 12 + uint32be(d)) == filesize or
+                                not $iend in (d..filesize-13)
+                            )
                         )
                     )
                 )

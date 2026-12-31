@@ -116,9 +116,9 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True, palet
     return data + png_chunk(b"IEND", b"")
 
 
-def indexed_png(extra):
+def indexed_png(extra, image=True):
     """An image with indexed colours that has only the palettes in the extra chunks."""
-    data = png(colour=3, extra=extra)
+    data = png(colour=3, extra=extra, image=image)
     # Without the palette that png() puts behind the header
     return data[:33] + data[48:]
 
@@ -130,6 +130,15 @@ FALSE_PALETTES = {
     "private data with colours": png_chunk(b"prVt", b"x" + png_chunk(b"PLTE", bytes(3))),
     "a text": png_chunk(b"tEXt", b"Title\x00PLTE"),
 }
+
+
+PALETTE = png_chunk(b"PLTE", bytes(3))
+PRIVATE_IMAGE = png_chunk(b"prVt", png(colour=3))
+
+
+def behind_image(data, chunk):
+    """Add a chunk before the last one."""
+    return data[:-12] + chunk + data[-12:]
 
 
 def png_with_decoys(decoys, place):
@@ -324,6 +333,24 @@ CASES = [
                             "/Type /XRef >> endobj",
                         )
                     ),
+                    *(
+                        (
+                            f"{name} on a line of a string",
+                            b"/XRef /Size",
+                            b"/XRef /Note (one\n%b\ntwo) /Size" % text,
+                        )
+                        for name, text in [
+                            ("endobj", b"endobj"),
+                            ("endstream endobj", b"endstream endobj"),
+                            ("endstream and endobj", b"endstream\nendobj"),
+                            ("a dictionary and endobj", b"<< /A 1 >>\nendobj"),
+                        ]
+                    ),
+                    (
+                        "the next object on the line of endobj",
+                        b"endstream\nendobj\nstartxref",
+                        b"endstream\nendobj 5 0 obj 1 endobj\nstartxref",
+                    ),
                     ("a comment behind its data", b"endstream\n", b"endstream % end\n"),
                     ("endobj on the line of endstream", b"endstream\nendobj", b"endstream endobj"),
                     ("CR LF line ends", b"endstream\nendobj\n", b"endstream\r\nendobj\r\n"),
@@ -516,6 +543,19 @@ CASES = [
                 for name, data in FALSE_PALETTES.items()
                 for count, after in ((0, 0), (0, 1), (5, 2), (6, 9), (9, 0), (9, 9))
             },
+            **{
+                f"nine text chunks, another image in a private chunk {place}": image
+                for place, image in [
+                    ("before the image", png(extra=TITLE * 9 + PRIVATE_IMAGE)),
+                    ("before the palette", indexed_png(TITLE * 9 + PRIVATE_IMAGE + PALETTE)),
+                    ("behind the palette", indexed_png(TITLE * 9 + PALETTE + PRIVATE_IMAGE)),
+                    ("behind the image", behind_image(png(extra=TITLE * 9), PRIVATE_IMAGE)),
+                    (
+                        "behind the image with a palette",
+                        behind_image(indexed_png(TITLE * 9 + PALETTE), PRIVATE_IMAGE),
+                    ),
+                ]
+            },
             "text with the word IDAT, then an image": png(
                 extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
             ),
@@ -597,9 +637,22 @@ CASES = [
             "only text that ends with IDAT": png(
                 image=False, extra=png_chunk(b"tEXt", b"Comment\x00IDAT")
             ),
-            "only a private chunk with an image in it": png(
-                image=False, extra=png_chunk(b"prVt", png())
-            ),
+            **{
+                f"{count} text chunks, and only a private chunk with an image in it, {name}": data
+                for count in (0, 6, 9, 20)
+                for name, data in [
+                    ("truecolour", png(image=False, extra=TITLE * count + PRIVATE_IMAGE)),
+                    (
+                        "indexed colours",
+                        indexed_png(TITLE * count + PRIVATE_IMAGE, image=False),
+                    ),
+                    ("no palette", indexed_png(TITLE * count + PRIVATE_IMAGE)),
+                    (
+                        "no palette, behind the image",
+                        behind_image(indexed_png(TITLE * count), PRIVATE_IMAGE),
+                    ),
+                ]
+            },
             **{
                 f"private chunk with an image in it, after {count} text chunks": png(
                     image=False,
