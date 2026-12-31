@@ -1,6 +1,6 @@
 # YARA Syntax Error Examples
 
-Below are 50 YARA rules containing various syntax mistakes followed by corrected versions.
+Below are 50 YARA rules containing various mistakes, each followed by a corrected version. Every broken rule is rejected by `yarac` and every corrected one compiles.
 
 ## 1. Missing closing quote in string
 
@@ -414,7 +414,7 @@ rule single_equals_condition {
     strings:
         $a = "x"
     condition:
-        filesize = 10
+        $a and filesize = 10
 }
 ```
 
@@ -424,7 +424,7 @@ rule single_equals_condition {
     strings:
         $a = "x"
     condition:
-        filesize == 10
+        $a and filesize == 10
 }
 ```
 
@@ -574,25 +574,25 @@ rule dup_rule_second {
 }
 ```
 
-## 26. Condition not boolean
+## 26. Comparing a number with a string
 
 **Broken**
 ```yara
-rule condition_not_boolean {
+rule type_mismatch {
     strings:
         $a = "x"
     condition:
-        5
+        $a and filesize == "10"
 }
 ```
 
 **Fix**
 ```yara
-rule condition_not_boolean {
+rule type_mismatch {
     strings:
         $a = "x"
     condition:
-        $a
+        $a and filesize == 10
 }
 ```
 
@@ -605,7 +605,7 @@ rule bad_wildcard_ref {
         $a1 = "x"
         $a2 = "y"
     condition:
-        any of ($a*)
+        any of $a*
 }
 ```
 
@@ -616,7 +616,7 @@ rule bad_wildcard_ref {
         $a1 = "x"
         $a2 = "y"
     condition:
-        any of ($a1,$a2)
+        any of ($a*)
 }
 ```
 
@@ -626,7 +626,7 @@ rule bad_wildcard_ref {
 ```yara
 rule wrong_comment {
     strings:
-        $a = "x" // comment /*
+        $a = "x" # comment
     condition:
         $a
 }
@@ -642,13 +642,13 @@ rule wrong_comment {
 }
 ```
 
-## 29. Incorrect hex jump syntax
+## 29. Hex jump with a reversed range
 
 **Broken**
 ```yara
 rule bad_jump {
     strings:
-        $a = { 41 [ 5 ] 42 }
+        $a = { 41 [6-4] 42 }
     condition:
         $a
 }
@@ -658,7 +658,7 @@ rule bad_jump {
 ```yara
 rule bad_jump {
     strings:
-        $a = { 41 [5] 42 }
+        $a = { 41 [4-6] 42 }
     condition:
         $a
 }
@@ -746,7 +746,7 @@ rule tag_separator : tag1 {
 }
 ```
 
-## 34. Filesize used without condition
+## 34. Incomplete filesize comparison
 
 **Broken**
 ```yara
@@ -754,7 +754,7 @@ rule filesize_no_condition {
     strings:
         $a = "x"
     condition:
-        filesize
+        $a and filesize >
 }
 ```
 
@@ -764,7 +764,7 @@ rule filesize_no_condition {
     strings:
         $a = "x"
     condition:
-        filesize > 0
+        $a and filesize > 0
 }
 ```
 
@@ -1034,22 +1034,23 @@ rule wrong_not {
 }
 ```
 
-## 48. Using undefined module variable
+## 48. Using undefined module field
 
 **Broken**
 ```yara
-rule undefined_module_var {
+import "pe"
+rule undefined_module_field {
     condition:
-        mymodule.value == 1
+        pe.section_count == 1
 }
 ```
 
 **Fix**
 ```yara
-import "mymodule"
-rule undefined_module_var {
+import "pe"
+rule undefined_module_field {
     condition:
-        mymodule.value == 1
+        pe.number_of_sections == 1
 }
 ```
 
