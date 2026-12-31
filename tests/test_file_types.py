@@ -17,6 +17,9 @@ import tempfile
 import zlib
 from pathlib import Path
 
+if sys.version_info < (3, 8):
+    sys.exit("The file-type tests need Python 3.8 or later.")
+
 SRC = Path(__file__).resolve().parent.parent / "src"
 YARA = shlex.split(os.environ.get("YARA", "")) or ["yara"]
 
@@ -219,8 +222,10 @@ CASES = [
             "II with a big-endian 42": patch(tiff("<"), 2, b"\x00\x2a"),
             "MM with a little-endian 42": patch(tiff(">"), 2, b"\x2a\x00"),
             "directory outside the file": tiff("<")[:10],
-            "directory cut off, little-endian": tiff("<")[:-5],
-            "directory cut off, big-endian": tiff(">")[:-5],
+            "no next-directory offset, little-endian": tiff("<")[:-4],
+            "no next-directory offset, big-endian": tiff(">")[:-4],
+            "last entry cut off, little-endian": tiff("<")[:-5],
+            "last entry cut off, big-endian": tiff(">")[:-5],
         },
     ),
     (
@@ -238,6 +243,13 @@ CASES = [
             "no images": ico(count=0),
             "image outside the file": ico()[:22],
             "image cut off by one byte": ico()[:-1],
+            "image inside the header": patch(ico(), 18, struct.pack("<I", 4)),
+            "image starts one byte before the end of the directory": patch(
+                ico(), 18, struct.pack("<I", 21)
+            ),
+            "second of three images inside the directory": patch(
+                ico(count=3), 18 + 16, struct.pack("<I", 22)
+            ),
             "one of three images outside the file": patch(
                 ico(count=3), 18 + 16, struct.pack("<I", 1 << 20)
             ),

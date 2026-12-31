@@ -46,7 +46,7 @@ Many rule files use a relative `include` to pull in the private rules they need,
 
 ## How to Use
 
-You need [YARA](https://virustotal.github.io/yara/) 4.x installed, and Python 3 to run the file-type tests (`make check` tells you whether both are there).
+You need [YARA](https://virustotal.github.io/yara/) 4.x installed, and Python 3.8 or later to run the file-type tests (`make check` tells you whether both are there).
 
 ```bash
 # Scan a file with one rule file
@@ -70,7 +70,7 @@ make compile
 
 `make test` also scans `/usr/bin` with the known-good `/bin` rules and prints the number of matches.
 
-Before that it runs `make test-file-types`, which needs Python 3. It builds small sample files and checks that the PDF, tar, TIFF, ICO, 7-Zip, PNG and gzip rules match the valid ones and reject the damaged ones, and that `DETECT_CommandShell_PDF_Execution` can fire.
+Before that it runs `make test-file-types`, which needs Python 3.8 or later. It builds small sample files and checks that the PDF, tar, TIFF, ICO, 7-Zip, PNG and gzip rules match the valid ones and reject the damaged ones, and that `DETECT_CommandShell_PDF_Execution` can fire.
 
 The `bin_binaries.yar` and `usr_bin_binaries.yar` files are generated from the ELF files in `/bin` and `/usr/bin` of one Linux system, so they match that system's package versions. To rebuild them for the machine you are on, run these from the repository root:
 

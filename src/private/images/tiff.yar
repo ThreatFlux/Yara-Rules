@@ -34,11 +34,12 @@ private rule TIFF_Structure
         // File must be large enough for basic structure
         filesize >= 8 and
 
-        // The file must hold the whole directory: its count and 12 bytes for each entry
+        // The file must hold the whole directory: its count, 12 bytes for each entry and
+        // the offset of the next directory
         (
             (uint16(0) == 0x4949 and
-             filesize >= uint32(4) + 2 + 12 * uint16(uint32(4))) or
+             filesize >= uint32(4) + 2 + 12 * uint16(uint32(4)) + 4) or
             (uint16(0) == 0x4D4D and
-             filesize >= uint32be(4) + 2 + 12 * uint16be(uint32be(4)))
+             filesize >= uint32be(4) + 2 + 12 * uint16be(uint32be(4)) + 4)
         )
 }
