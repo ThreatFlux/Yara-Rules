@@ -12,9 +12,9 @@ private rule TIFF_Structure
         // Byte order mark validation
         (
             (uint16(0) == 0x4949 and     // II (little-endian)
-             uint16(2) == 0x2A00) or     // Version (42) in little-endian
+             uint16(2) == 0x002A) or     // Version (42) in little-endian
             (uint16(0) == 0x4D4D and     // MM (big-endian)
-             uint16(2) == 0x002A)        // Version (42) in big-endian
+             uint16be(2) == 0x002A)      // Version (42) in big-endian
         ) and
 
         // IFD (Image File Directory) validation

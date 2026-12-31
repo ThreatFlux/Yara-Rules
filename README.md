@@ -38,7 +38,8 @@ Yara-Rules/
 │       └── virtual_disks/   # VHD, VMDK
 ├── docs/syntax_issues.md    # 50 common YARA mistakes and their fixes
 ├── scripts/                 # Generators for the known-good Linux binary rules
-└── Makefile                 # Syntax check and per-file compilation
+├── tests/                   # File-type rule checks against generated sample files
+└── Makefile                 # Tests and per-file compilation
 ```
 
 Many rule files use a relative `include` to pull in the private rules they need, so keep the directory layout when you copy them elsewhere.
@@ -68,6 +69,8 @@ make compile
 `make compile` only looks at the rule file itself, so run `make clean` first after you change a rule that others include.
 
 `make test` also scans `/usr/bin` with the known-good `/bin` rules and prints the number of matches.
+
+Before that it runs `make test-file-types`, which needs Python 3. It builds small sample files and checks that the PDF, tar, TIFF, ICO, 7-Zip, PNG and gzip rules match the valid ones and reject the damaged ones, and that `DETECT_CommandShell_PDF_Execution` can fire.
 
 The `bin_binaries.yar` and `usr_bin_binaries.yar` files are generated from the ELF files in `/bin` and `/usr/bin` of one Linux system, so they match that system's package versions. To rebuild them for the machine you are on, run these from the repository root:
 

@@ -34,7 +34,7 @@ $(BUILD_DIR)/all.yarc: $(COMPILED_RULES)
 	$(YARAC) $(COMPILED_RULES) $@
 	@echo "Successfully compiled all rules"
 # Main targets
-.PHONY: compile test clean scan help report check
+.PHONY: compile test test-file-types clean scan help report check
 
 # Compile all rules
 compile: $(COMPILED_RULES)
@@ -44,8 +44,13 @@ compile: $(COMPILED_RULES)
 compile-all: $(BUILD_DIR)/all.yarc
 	@echo "All rules compiled into a single file"
 
-# Test rule syntax
-test:
+# Check the private file-type rules against generated sample files
+test-file-types:
+	@echo "Testing file-type rules against sample files..."
+	@YARA="$(YARA)" python3 tests/test_file_types.py
+
+# Test rule syntax and file-type rules
+test: test-file-types
 	@echo "Testing YARA rule syntax..."
 	@for rule in $(YARA_RULES); do \
 	echo "Testing $$rule..."; \
@@ -84,7 +89,8 @@ help:
 	@echo "YARA Rules Makefile"
 	@echo "Available targets:"
 	@echo "  make compile    - Compile all YARA rules"
-	@echo "  make test      - Test syntax of all rules"
+	@echo "  make test      - Test syntax of all rules and the file-type rules"
+	@echo "  make test-file-types - Test the file-type rules on sample files"
 	@echo "  make clean     - Remove compiled rules"
 	@echo "  make scan      - Scan a target with all rules"
 	@echo "                   Usage: make scan TARGET=/path/to/file [THREADS=4]"

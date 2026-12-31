@@ -10,12 +10,12 @@ private rule TAR_Structure
 
     condition:
         // Header validation
-        uint16(257) == 0x7573 and           // "us" in "ustar"
-        uint32(257) == 0x74617273 and       // "tar" in "ustar"
+        uint32be(257) == 0x75737461 and     // "usta" in "ustar"
+        uint8(261) == 0x72 and              // "r" in "ustar"
 
         // Version check - must be either POSIX "00" or GNU " \0"
-        (uint16(263) == 0x3030 or           // "00" - POSIX
-         uint16(263) == 0x2000) and         // " \0" - GNU
+        (uint16be(263) == 0x3030 or         // "00" - POSIX
+         uint16be(263) == 0x2000) and       // " \0" - GNU
 
         // Basic structure validation
         filesize >= 512 and                 // Minimum size (at least one block)

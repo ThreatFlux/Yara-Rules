@@ -11,8 +11,8 @@ private rule ICO_Structure
     condition:
         // Header validation
         uint16(0) == 0x0000 and                // Reserved (must be 0)
-        (uint16(2) == 0x0100 or               // ICO type
-         uint16(2) == 0x0200) and             // CUR type
+        (uint16(2) == 0x0001 or               // ICO type
+         uint16(2) == 0x0002) and             // CUR type
 
         // Number of images validation
         uint16(4) > 0 and                     // Must have at least one image
@@ -22,9 +22,7 @@ private rule ICO_Structure
         (
             for any i in (0..uint16(4)-1):    // For each declared image
             (
-                // Image dimensions check (1-256 pixels)
-                uint8(6 + (i * 16)) != 0 and      // Width (0 means 256)
-                uint8(7 + (i * 16)) != 0 and      // Height (0 means 256)
+                // Width and height (bytes 6 and 7) can hold any value: 0 means 256 pixels
 
                 // Color information
                 uint8(8 + (i * 16)) <= 32 and     // Valid color palette size

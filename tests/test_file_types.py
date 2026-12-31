@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Check the private file-type rules against real sample files.
+
+Each sample is built here with the standard library, scanned with the `yara`
+command, and compared with the expected result. Set YARA to use another binary.
+"""
+
+import gzip
+import io
+import os
+import shlex
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zlib
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+YARA = shlex.split(os.environ.get("YARA", "yara"))
+
+
+def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0):
+    """A one-page PDF, with a cross-reference table or (PDF 1.5+) stream."""
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    ]
+    data = b"%PDF-" + version + b"\n" + b"%" + b"x" * padding + b"\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    start = len(data)
+    if xref_stream:
+        offsets.append(start)
+        rows = struct.pack(">BIB", 0, 0, 0)
+        rows += b"".join(struct.pack(">BIB", 1, offset, 0) for offset in offsets)
+        rows = zlib.compress(rows)
+        data += (
+            b"4 0 obj\n<< /Type /XRef /Size 5 /W [1 4 1] /Root 1 0 R "
+            b"/Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream\nendobj\n"
+            % (len(rows), rows)
+        )
+    else:
+        data += b"xref\n0 4\n0000000000 65535 f \n"
+        data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+        data += b"trailer\n<< /Size 4 /Root 1 0 R >>\n"
+    return data + b"startxref\n%d\n%%%%EOF\n" % start
+
+
+def tar(tar_format):
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tar_format) as archive:
+        info = tarfile.TarInfo("hello.txt")
+        info.size = 5
+        archive.addfile(info, io.BytesIO(b"hello"))
+    return buffer.getvalue()
+
+
+def tiff(order):
+    """A 1x1 8-bit grey image; order is '<' (II) or '>' (MM)."""
+    tags = [(256, 1), (257, 1), (258, 8), (259, 1), (262, 1), (273, 8), (278, 1), (279, 1)]
+    data = (b"II" if order == "<" else b"MM") + struct.pack(order + "HI", 42, 10)
+    data += b"\x7f\x00" + struct.pack(order + "H", len(tags))
+    for tag, value in tags:
+        data += struct.pack(order + "HHIHH", tag, 3, 1, value, 0)
+    return data + struct.pack(order + "I", 0)
+
+
+def png(depth=8, colour=2, filter_method=0, size=1):
+    """A black square image, size pixels wide."""
+
+    def chunk(kind, body):
+        crc = zlib.crc32(kind + body)
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour, 1)
+    row = b"\x00" * (1 + (size * depth * channels + 7) // 8) * size
+    data = b"\x89PNG\r\n\x1a\n"
+    data += chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, depth, colour, 0, filter_method, 0))
+    if colour == 3:
+        data += chunk(b"PLTE", b"\x00\x00\x00")
+    return data + chunk(b"IDAT", zlib.compress(row)) + chunk(b"IEND", b"")
+
+
+def ico(kind=1, size=1, count=1):
+    """An icon (kind 1) or cursor (kind 2); a size byte of 0 means 256."""
+    image = png(size=size)
+    data = struct.pack("<HHH", 0, kind, count)
+    for _ in range(count):
+        data += struct.pack(
+            "<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(image), 6 + 16 * count
+        )
+    return data + image
+
+
+def seven_zip():
+    """The 32-byte signature header of an archive without files."""
+    start_header = struct.pack("<QQI", 0, 0, 0)
+    crc = struct.pack("<I", zlib.crc32(start_header))
+    return b"7z\xbc\xaf\x27\x1c\x00\x04" + crc + start_header
+
+
+def patch(data, offset, replacement):
+    return data[:offset] + replacement + data[offset + len(replacement):]
+
+
+GZIP = gzip.compress(b"hello", mtime=0)
+FILLER = bytes([0x20]) * 64
+LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
+
+# rule file, rule name, samples that must match, samples that must not match
+CASES = [
+    (
+        "private/documents/pdf.yar",
+        "PDF_Structure",
+        {
+            "1.4": pdf(),
+            "2.0": pdf(version=b"2.0"),
+            "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
+        },
+        {
+            "no decimal point in the version": pdf(version=b"1x4"),
+            "version is not a number": pdf(version=b"a.4"),
+            "header not at the start": b"\n" + pdf(),
+            "cut off before the trailer": pdf()[:-60],
+        },
+    ),
+    (
+        "malware/documents/command_shell_pdf.yar",
+        "DETECT_CommandShell_PDF_Execution",
+        {
+            "launches cmd.exe": pdf(LAUNCH, padding=1024),
+            "launches cmd.exe, xref stream": pdf(LAUNCH, b"1.7", True, 1024),
+        },
+        {
+            "PDF without an action": pdf(padding=1024),
+            "same strings, not a PDF": b"x" + pdf(LAUNCH, padding=1024),
+        },
+    ),
+    (
+        "private/archives/tar.yar",
+        "TAR_Structure",
+        {
+            "ustar": tar(tarfile.USTAR_FORMAT),
+            "GNU": tar(tarfile.GNU_FORMAT),
+            "pax": tar(tarfile.PAX_FORMAT),
+        },
+        {
+            "no magic": patch(tar(tarfile.USTAR_FORMAT), 257, bytes(8)),
+            "unknown version": patch(tar(tarfile.USTAR_FORMAT), 263, b"99"),
+            "zero blocks": bytes(1024),
+        },
+    ),
+    (
+        "private/images/tiff.yar",
+        "TIFF_Structure",
+        {"little-endian": tiff("<"), "big-endian": tiff(">")},
+        {
+            "II with a big-endian 42": patch(tiff("<"), 2, b"\x00\x2a"),
+            "MM with a little-endian 42": patch(tiff(">"), 2, b"\x2a\x00"),
+            "directory outside the file": tiff("<")[:10],
+        },
+    ),
+    (
+        "private/images/ico.yar",
+        "ICO_Structure",
+        {
+            "icon": ico(),
+            "cursor": ico(kind=2),
+            "256x256 icon": ico(size=256),
+            "three images": ico(count=3),
+        },
+        {
+            "big-endian type": patch(ico(), 2, b"\x00\x01"),
+            "unknown type": ico(kind=3),
+            "no images": ico(count=0),
+            "image outside the file": ico()[:22],
+        },
+    ),
+    (
+        "private/archives/7zip.yar",
+        "SevenZ_Structure",
+        {"empty archive": seven_zip()},
+        {
+            "wrong signature": patch(seven_zip(), 5, b"\x1d"),
+            "signature not at the start": b"\x00" + seven_zip(),
+        },
+    ),
+    (
+        "private/images/png.yar",
+        "PNG_Structure",
+        {
+            f"depth {depth}, colour type {colour}": png(depth, colour)
+            for depth, colour in [(1, 0), (2, 3), (4, 3), (8, 6), (16, 2)]
+        },
+        {
+            **{
+                f"not a PNG, byte 24 is {depth}": patch(FILLER, 24, bytes([depth]))
+                for depth in (1, 2, 4, 8, 16)
+            },
+            "PNG magic only": patch(bytes(64), 0, png()[:8]),
+            "invalid depth": png(depth=3),
+            "invalid colour type": png(colour=5),
+            "invalid filter method": png(filter_method=1),
+            "no IEND chunk": png()[:-12],
+        },
+    ),
+    (
+        "private/archives/gzip.yar",
+        "GZIP_Structure",
+        {
+            "unknown OS": patch(GZIP, 9, b"\xff"),
+            "Unix": patch(GZIP, 9, b"\x03"),
+        },
+        {
+            "not gzip, byte 9 is 255": patch(FILLER, 9, b"\xff"),
+            "unknown OS, reserved flag set": patch(patch(GZIP, 9, b"\xff"), 3, b"\x80"),
+            "undefined OS": patch(GZIP, 9, b"\x64"),
+        },
+    ),
+]
+
+
+def scan(rule_file, rule, sample):
+    result = subprocess.run(
+        [*YARA, "-w", str(rule_file), str(sample)], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        sys.exit(f"{shlex.join(YARA)} failed on {rule_file}:\n{result.stderr}")
+    return any(line.split(" ", 1)[0] == rule for line in result.stdout.splitlines())
+
+
+def main():
+    failures = checks = 0
+    with tempfile.TemporaryDirectory() as directory:
+        rule_file, sample = Path(directory, "check.yar"), Path(directory, "sample.bin")
+        for path, rule, matching, other in CASES:
+            # yara does not report private rules, so wrap the rule in a public one.
+            rule_file.write_text(
+                f'include "{SRC / path}"\nrule Check {{ condition: {rule} }}\n', encoding="utf-8"
+            )
+            for expected, samples in ((True, matching), (False, other)):
+                for name, data in samples.items():
+                    sample.write_bytes(data)
+                    checks += 1
+                    if scan(rule_file, "Check", sample) != expected:
+                        failures += 1
+                        wanted = "should match" if expected else "should not match"
+                        print(f"FAIL {rule}: {name} {wanted}")
+    print(f"{checks - failures} of {checks} file-type checks passed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
