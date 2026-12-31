@@ -11,14 +11,14 @@ private rule PDF_Structure
     strings:
         $header = "%PDF-"
         $eof_marker = "%%EOF"
-        // A comment may stand where white space may
-        // Pointer to the last cross-reference section
-        $startxref = /startxref(\s|%[^\r\n]*[\r\n])+[0-9]+\s*%%EOF/
+        // NUL is white space in a PDF, and a comment may stand where white space may
+        // Pointer to the last cross-reference section, with the EOF marker that ends the file
+        $startxref = /startxref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+([\s\x00]|%([^%\r\n][^\r\n]*)?[\r\n])*%%EOF.{0,5}$/s
         // Table marker at the start of a line, then a subsection
-        $xref = /[\r\n]xref(\s|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+/
-        $trailer = /trailer(\s|%[^\r\n]*[\r\n])*<</
+        $xref = /[\r\n]xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+/
+        $trailer = /trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
         // PDF 1.5+ cross-reference stream
-        $xref_stream = /\/Type(\s|%[^\r\n]*[\r\n])*\/XRef\b/
+        $xref_stream = /\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef\b/
 
     condition:
         // Header validation
@@ -38,7 +38,7 @@ private rule PDF_Structure
             ($xref and $trailer) or   // Cross-reference table with its trailer,
             $xref_stream              // or the stream that replaces both
         ) and
-        $startxref in (filesize-64..filesize) and  // Final startxref pointer
+        $startxref and                // Final startxref pointer
 
         // Basic binary check
         uint8(1) == 0x50 and         // 'P'

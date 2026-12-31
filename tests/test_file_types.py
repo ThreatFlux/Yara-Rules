@@ -146,6 +146,17 @@ CASES = [
             "comments after xref and startxref": pdf()
             .replace(b"\nxref\n", b"\nxref % table\n")
             .replace(b"startxref\n", b"startxref % offset\n"),
+            "long comments around the final pointer": pdf()
+            .replace(b"startxref\n", b"startxref %" + b"-" * 80 + b"\n")
+            .replace(b"\n%%EOF", b"\n%" + b"-" * 80 + b"\n%%EOF"),
+            "NUL as white space": pdf()
+            .replace(b"trailer\n", b"trailer\x00")
+            .replace(b"\nxref\n", b"\nxref\x00\n")
+            .replace(b"startxref\n", b"startxref\x00\n")
+            .replace(b"\n%%EOF", b"\x00\n%%EOF"),
+            "xref stream, NUL in the type": pdf(version=b"1.7", xref_stream=True).replace(
+                b"/Type /XRef", b"/Type\x00/XRef"
+            ),
             "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True).replace(
                 b"\n", b"\r"
             ),
@@ -168,6 +179,7 @@ CASES = [
             "updated, only the old pointer": cut(updated_pdf(), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
             "version is not a number": pdf(version=b"a.4"),
+            "pointer, but another %%EOF at the end": pdf() + FILLER + b"\n%%EOF\n",
             "header not at the start": b"\n" + pdf(),
             "cut off before the trailer": pdf()[:-60],
         },
