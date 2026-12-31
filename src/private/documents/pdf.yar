@@ -19,14 +19,14 @@ private rule PDF_Structure
         $xref = /[\r\n][\s\x00]*xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
         $trailer = /[\r\n][\s\x00]*trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
         // PDF 1.5+ cross-reference stream. Its type is not in a comment, which starts with a %,
-        // not in a string, which is in round brackets, and not in a dictionary inside its own:
-        // from the start of the object, or up to the data, each bracket has its partner. A
-        // match can only be about 1,000 bytes long, so there is one string for each.
-        $xref_object = /obj([\s\x00]|%[^\r\n]*[\r\n])*<<([^()%<>]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|<<([^()%<>]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|<<([^()%<>]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>)*>>)*>>)*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
+        // not in a string, which is in round brackets, and not in a list or dictionary inside
+        // its own: from the start of the object, or up to the data, each bracket has its
+        // partner. A match can only be about 1,000 bytes long, so there is one string for each.
+        $xref_object = /obj([\s\x00]|%[^\r\n]*[\r\n])*<<([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>)*(>>|\]))*(>>|\]))*(>>|\]))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
         // The part of the dictionary that can be longer is the list of object numbers. If the
         // type is behind it on the same line, this starts in the list instead of at the line,
         // and that list must not be in a comment.
-        $xref_stream = /([\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*|[0-9\s\x00]{400}\]([^()%]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*)\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00\[\]{}\/][^()%<>]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|<<([^()%<>]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|<<([^()%<>]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>)*>>)*>>)[^()%<>]*)*>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
+        $xref_stream = /([\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*|[0-9\s\x00]{400}\]([^()%]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*)\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00{}\/][^()%<>\[\]]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>|(<<|\[)([^()%<>\[\]]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\)|<[^<>]*>)*(>>|\]))*(>>|\]))*(>>|\]))[^()%<>\[\]]*)*>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
         $long_comment = /([\r\n]|[0-9\s\x00]{20}\])([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*%[^\r\n]*\[[0-9 \t\x00]{400}/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/

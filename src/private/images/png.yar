@@ -278,29 +278,55 @@ private rule PNG_Structure
                             )
                         )
                     ) and
-                    // No earlier plausible outer IDAT, even when many ancillary chunks
-                    // separate it from this palette. The first seven chunks were already
-                    // walked above, so ignore signatures inside their payloads here.
+                    // No image data before it. The first seven chunks were checked above, so this
+                    // looks from there on. Other data can have the same bytes as the start of
+                    // image data. It counts as a chunk if the palette is one of the seven chunks
+                    // behind it, or if all seven have a name of letters.
                     not (
                         for any k in (1..#idat_header) : (
                             @idat_header[k] < c and
-                            @idat_header[k] + 24 + uint32be(@idat_header[k]) +
-                                uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) <= filesize and
-                            (
-                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x49444154 or
-                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x49454E44 or
-                                uint32be(@idat_header[k] + 16 + uint32be(@idat_header[k])) == 0x504C5445 or
-                                (
-                                    uint8(@idat_header[k] + 16 + uint32be(@idat_header[k])) >= 0x61 and
-                                    uint8(@idat_header[k] + 16 + uint32be(@idat_header[k])) <= 0x7A
-                                )
-                            ) and
                             for any a in (
                                 69 + uint32be(33) + uint32be(45 + uint32be(33)) +
                                     uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
                             ) : (
                                 @idat_header[k] >= a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
                                     uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
+                            ) and
+                            (
+                                for any d in (
+                                    @idat_header[k] + 12 +
+                                        uint32be(@idat_header[k]),
+                                    @idat_header[k] + 48 +
+                                        uint32be(@idat_header[k]) +
+                                        uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) +
+                                        uint32be(@idat_header[k] + 24 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k]))) +
+                                        uint32be(@idat_header[k] + 36 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) + uint32be(@idat_header[k] + 24 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k]))))
+                                ) : (
+                                    d == c or
+                                    d + 12 + uint32be(d) == c or
+                                    d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) == c or
+                                    d + 36 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
+                                        uint32be(d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))) == c
+                                ) or
+                                for all d in (
+                                    @idat_header[k] + 12 +
+                                        uint32be(@idat_header[k]),
+                                    @idat_header[k] + 48 +
+                                        uint32be(@idat_header[k]) +
+                                        uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) +
+                                        uint32be(@idat_header[k] + 24 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k]))) +
+                                        uint32be(@idat_header[k] + 36 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k])) + uint32be(@idat_header[k] + 24 + uint32be(@idat_header[k]) + uint32be(@idat_header[k] + 12 + uint32be(@idat_header[k]))))
+                                ) : (
+                                    uint32be(d + 4) & 0xC0C0C0C0 == 0x40404040 and
+                                    uint32be(d + 16 + uint32be(d)) & 0xC0C0C0C0 == 0x40404040 and
+                                    uint32be(
+                                        d + 28 + uint32be(d) + uint32be(d + 12 + uint32be(d))
+                                    ) & 0xC0C0C0C0 == 0x40404040 and
+                                    uint32be(
+                                        d + 40 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
+                                        uint32be(d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)))
+                                    ) & 0xC0C0C0C0 == 0x40404040
+                                )
                             ) and
                             (
                                 not $iend in (@idat_header[k]..filesize-13) or

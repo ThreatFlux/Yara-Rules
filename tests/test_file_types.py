@@ -299,6 +299,9 @@ CASES = [
                     ("brackets in a string", b"/A (>> <<) /Type /XRef /B (<)"),
                     ("brackets in a comment", b"/A 1 % >> <\n/Type /XRef % <<\n"),
                     ("a list of dictionaries", b"/A [<< /B 1 >> << /B 2 >>] /Type /XRef"),
+                    ("the type in a list and its own", b"/A [/Type /XRef]\n/Type /XRef"),
+                    ("the type in a list behind its own", b"/Type /XRef /A[/Type /XRef]"),
+                    ("lists in lists", b"/A [1 [2 [3] (]) <5D>]]/Type /XRef/B [[] []]"),
                 ]
             },
             **{
@@ -480,6 +483,10 @@ CASES = [
                     ("another dictionary with entries", b"/A << /B (b) /Type /XRef /C <3E> >>"),
                     ("a dictionary in another one", b"/A << /B <<\n/Type /XRef\n>> /C 1 >>"),
                     ("a list of dictionaries", b"/A [<< /Type /B >> << /Type /XRef >>]"),
+                    ("a list", b"/A [/Type /XRef]"),
+                    ("a list on lines", b"/A\n[\n/Type /XRef\n]\n"),
+                    ("a list in a list", b"/A [1 [/B (]) /Type /XRef 2] 3]"),
+                    ("a list in a dictionary", b"/A << /B [\n/Type /XRef\n] >>"),
                 ]
             },
             "another type that starts like that of an xref stream": pdf(
@@ -653,12 +660,30 @@ CASES = [
             },
             "truecolour with a palette": png(palette=bytes(6)),
             **{
+                f"indexed colours, {count} text chunks, {name} and {more} more chunks in "
+                f"private data, {between} text chunks, then the palette": indexed_png(
+                    TITLE * count
+                    + png_chunk(b"prVt", png_chunk(b"IDAT", data) + TITLE * more)
+                    + TITLE * between
+                    + PALETTE
+                )
+                for count in (0, 6, 7, 9, 20)
+                for between in (0, 1, 9)
+                for name, more, data in (
+                    ("empty image chunk", 0, b""),
+                    ("empty image chunk", 1, b""),
+                    ("empty image chunk", 5, b""),
+                    ("image chunk", 1, b"x\x9c"),
+                )
+            },
+            **{
                 f"indexed colours, palette behind {count} text chunks, then {name}": behind_image(
                     indexed_png(TITLE * count + PALETTE), data
                 )
                 for count in (0, 1, 5, 6, 7, 9, 20)
                 for name, data in [
                     ("two image chunks", png_chunk(b"IDAT", b"")),
+                    ("a private image chunk", png_chunk(b"prVt", png_chunk(b"IDAT", b"") + TITLE)),
                     ("an image and a text", TITLE),
                     ("an image with a private image behind it", PRIVATE_IMAGE + TITLE),
                 ]
