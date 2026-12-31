@@ -1,36 +1,79 @@
 # YARA Rules Repository
 
-This repository contains YARA rules for detecting malware, tracking threat actors, and identifying known good files. The rules are organized in a structured manner to facilitate easy navigation and maintenance.
+[![License](https://img.shields.io/github/license/ThreatFlux/Yara-Rules)](LICENSE)
+
+YARA rules for detecting malware, tracking threat actors, hunting for suspicious content, and identifying known good files.
+
+- [Directory Structure](#directory-structure)
+- [How to Use](#how-to-use)
+- [Naming Conventions](#naming-conventions)
+- [Rule Metadata Standards](#rule-metadata-standards)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Directory Structure
 
 ```
 Yara-Rules/
 ├── src/
-│   ├── threat_groups/       # Rules for specific threat actors (APTs)
-│   │   ├── APT28/
-│   │   ├── APT29/
-│   │   └── ...
+│   ├── threat_groups/       # Rules for specific threat actors, one directory each
+│   │   └── APT28/
 │   ├── malware/             # Generic malware detection rules
-│   │   ├── executables/
 │   │   ├── documents/
-│   │   ├── scripts/
-│   │   └── ...
+│   │   └── executables/
+│   ├── hunt/                # Broad hunting rules (obfuscation, keys, dual-use tools)
+│   ├── data_protection/     # Rules for leaked or sensitive data
 │   ├── known_good/          # Rules for benign files (goodware)
-│   │   ├── operating_system/
-│   │   ├── common_software/
-│   │   └── ...
-│   └── private/             # Private rules organized by file types
-│       ├── archives/        # Rules for archive files (zip, rar, etc.)
-│       ├── cad/             # Rules for CAD files
-│       ├── documents/       # Rules for document files (PDF, Office, etc.)
-│       ├── email/           # Rules for email files and formats
-│       ├── executables/     # Rules for executable files
-│       ├── fonts/           # Rules for font files
-│       ├── images/          # Rules for image files
-│       ├── media/           # Rules for media files (audio, video)
-│       ├── vector/          # Rules for vector graphic files
-│       └── virtual_disks/   # Rules for virtual disk images
+│   │   └── operating_system/
+│   └── private/             # Private file-type rules that other rules include
+│       ├── archives/        # 7z, bzip2, gzip, RAR, tar, ZIP
+│       ├── cad/             # DWG, DXF
+│       ├── documents/       # DOC, DOCX, PDF
+│       ├── email/           # EML, mbox
+│       ├── executables/     # ELF, PE, Java class
+│       ├── fonts/           # OTF, TTF
+│       ├── images/          # BMP, GIF, ICO, JPEG, PNG, TIFF
+│       ├── media/           # MP3
+│       ├── vector/          # SVG
+│       └── virtual_disks/   # VHD, VMDK
+├── docs/syntax_issues.md    # 50 common YARA mistakes and their fixes
+├── scripts/                 # Generators for the known-good Linux binary rules
+└── Makefile                 # Syntax check and per-file compilation
+```
+
+Many rule files use a relative `include` to pull in the private rules they need, so keep the directory layout when you copy them elsewhere.
+
+## How to Use
+
+You need [YARA](https://virustotal.github.io/yara/) 4.x installed (`make check` tells you whether it is).
+
+```bash
+# Scan a file with one rule file
+yara src/malware/documents/office_macro_downloader.yar /path/to/file
+
+# Scan a directory recursively with every rule file outside src/private
+find src -name '*.yar' -not -path 'src/private/*' -print0 |
+  xargs -0 -I{} yara -w -r {} /path/to/directory
+```
+
+Run one rule file per `yara` call. Several files include the same private rules, so passing them together fails with `duplicated identifier`. The command above exits with an error if any rule file fails.
+
+Check the syntax of every rule file, or compile each one to `build/`:
+
+```bash
+make test
+make compile
+```
+
+`make compile` only looks at the rule file itself, so run `make clean` first after you change a rule that others include.
+
+`make test` also scans `/usr/bin` with the known-good `/bin` rules and prints the number of matches.
+
+The `bin_binaries.yar` and `usr_bin_binaries.yar` files are generated from the ELF files in `/bin` and `/usr/bin` of one Linux system, so they match that system's package versions. To rebuild them for the machine you are on, run these from the repository root:
+
+```bash
+python3 scripts/generate_bin_rules.py
+python3 scripts/generate_usr_bin_rules.py
 ```
 
 ## Naming Conventions
@@ -42,7 +85,7 @@ Yara-Rules/
 - Examples:
   - `apt28_zebrocy_backdoor.yar`
   - `office_macro_downloader.yar`
-  - `known_good_windows_dlls.yar`
+  - `suspicious_powershell_commands.yar`
 
 ### Rule Names
 
@@ -51,7 +94,7 @@ Yara-Rules/
 - Format: `THREATACTOR_MALWARE_ROLE_IMAGETYPE_DETAIL`
 - Examples:
   - `APT28_Zebrocy_Backdoor_PE`
-  - `Generic_Ransomware_Document_Macro`
+  - `Generic_Office_Macro_Downloader`
 
 ## Rule Metadata Standards
 
@@ -87,18 +130,12 @@ Optional metadata fields:
 - `malware_family` - Name of the malware family
 - `hash` - Sample hashes the rule was based on
 
-## How to Use
+Many existing rules lack some of these fields, or spell `reference` as `references`. New rules should have them all.
 
-To use these YARA rules, you need to have YARA installed on your system. You can then run YARA against files or directories:
+## Contributing
 
-```bash
-# Scan a single file with a specific rule
-yara rule.yar file_to_scan
-
-# Scan a directory recursively with all rules
-yara -r rules_directory/ directory_to_scan
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

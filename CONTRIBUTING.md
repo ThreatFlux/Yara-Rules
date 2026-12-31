@@ -19,7 +19,9 @@ Place your rules in the appropriate directory based on their purpose:
 - `src/threat_groups/` - For rules targeting specific threat actors
 - `src/malware/` - For generic malware detection rules
 - `src/known_good/` - For rules identifying benign files
-- `src/private/` - For private or organization-specific rules
+- `src/hunt/` - For broad hunting rules that need an analyst to review the matches
+- `src/data_protection/` - For rules that find leaked or sensitive data
+- `src/private/` - For `private rule` file-type checks that other rules include
 
 ### File Naming
 
@@ -36,7 +38,7 @@ Place your rules in the appropriate directory based on their purpose:
 - Format: `THREATACTOR_MALWARE_ROLE_IMAGETYPE_DETAIL`
 - Examples:
   - `APT28_Zebrocy_Backdoor_PE`
-  - `Generic_Ransomware_Document_Macro`
+  - `Generic_Office_Macro_Downloader`
 
 ### Metadata Requirements
 
@@ -70,7 +72,7 @@ Before submitting a pull request:
 
 1. Test your rules against known malicious samples they should detect
 2. Test against benign samples to check for false positives
-3. Verify syntax using `yarac` (YARA compiler)
+3. Verify syntax with `make test`, which runs `yarac` (YARA compiler) on every rule file
 4. Document any dependencies (e.g., if your rule requires the `pe` module)
 
 ## Pull Request Process
