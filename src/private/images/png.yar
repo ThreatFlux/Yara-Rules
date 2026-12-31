@@ -9,10 +9,11 @@ private rule PNG_Structure
         file_type = "PNG"
 
     strings:
-        // "IDAT" between a length below 256 MB, which starts with a byte that text cannot
-        // contain, and the first byte of the compressed data, which names the method (8) and
-        // the size of the window
-        $idat = { 0? ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        // "IDAT" between a length and the first byte of the compressed data, which names the
+        // method (8) and the size of the window. A length below 512 MB starts with a byte that
+        // is not in text, so only the other string can match text.
+        $idat = { (0? | 1?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        $large_idat = { (2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
 
     condition:
         // Signature validation
@@ -76,20 +77,28 @@ private rule PNG_Structure
                             c + 12 + uint32be(c),
                             c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c))
                         ) : (
-                            // "IDAT", with data that ends before the IEND chunk. The first
-                            // byte is the same as in $idat.
+                            // "IDAT", with data that starts like in $idat. The next chunk has
+                            // to be whole too: IDAT, IEND, or an optional one, which starts
+                            // with a lowercase letter.
                             uint32be(d + 4) == 0x49444154 and
                             (uint8(d + 8) & 0x8F) == 0x08 and
                             uint32be(d) > 0 and
-                            uint32be(d) <= filesize - 24 - d
+                            d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) <= filesize and
+                            (
+                                uint32be(d + 16 + uint32be(d)) == 0x49444154 or
+                                uint32be(d + 16 + uint32be(d)) == 0x49454E44 or
+                                (
+                                    uint8(d + 16 + uint32be(d)) >= 0x61 and
+                                    uint8(d + 16 + uint32be(d)) <= 0x7A
+                                )
+                            )
                         )
                     )
                 )
             ) or
 
             // Few files have more chunks before the image data. YARA cannot nest more loops,
-            // so behind the ninth chunk any chunk counts that has data and is followed by
-            // another whole one: IDAT, IEND, or an optional one with a lowercase letter.
+            // so this looks for the same behind the ninth chunk, wherever the strings match.
             for any a in (
                 69 + uint32be(33) + uint32be(45 + uint32be(33)) +
                 uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
@@ -98,10 +107,13 @@ private rule PNG_Structure
                     a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
                     uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
                 ) : (
-                    // Binary data can match $idat many times, before the image data or after
-                    // it, so this looks at the first and the last 1,000 places
+                    // Other data can match them many times, before the image data or after it,
+                    // so this looks at the first and the last 1,000 places of each
                     for any i in (1..1000) : (
-                        for any c in (@idat[i], @idat[#idat + 1 - i]) : (
+                        for any c in (
+                            @idat[i], @idat[#idat + 1 - i],
+                            @large_idat[i], @large_idat[#large_idat + 1 - i]
+                        ) : (
                             // Behind the ninth chunk
                             c >= b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
                                 uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) and

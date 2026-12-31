@@ -174,8 +174,12 @@ def gzip_fields(flags, content=EMPTY_GZIP[10:], name=b"a", comment=b"a comment")
     return data + content
 
 
-# Compressed image data whose length starts with the byte 4
-LARGE_IMAGE = b"\x78\x01" + bytes((64 << 20) - 2)
+def large_image(size):
+    """An image data chunk of that many MiB, which is not a complete image."""
+    return png_chunk(b"IDAT", b"\x78\x01" + bytes((size << 20) - 2))
+
+
+OTHER_STREAM = b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\n"
 
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
 
@@ -243,10 +247,25 @@ CASES = [
                 ).replace(b"/Type /XRef", b"/Type /XRef /X (" + b"x" * count + b")")
                 for count in range(16)
             },
-            "xref stream, before 500 other streams": pdf(version=b"1.7", xref_stream=True).replace(
-                b"startxref",
-                b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\n" * 500 + b"startxref",
-            ),
+            **{
+                f"xref stream, before {name}": pdf(version=b"1.7", xref_stream=True).replace(
+                    b"startxref", objects + b"startxref"
+                )
+                for name, objects in [
+                    ("500 other streams", OTHER_STREAM * 500),
+                    ("a title with its type", b"5 0 obj\n<< /Title (a\n/Type /XRef\n) >>\nendobj\n"),
+                ]
+            },
+            **{
+                f"xref stream with {name}": pdf(version=b"1.7", xref_stream=True).replace(old, new)
+                for name, old, new in [
+                    ("endobj in a comment", b"/XRef /Size", b"/XRef % endobj\n/Size"),
+                    ("endobj in a string", b"/XRef /Size", b"/XRef /X (endobj) /Size"),
+                    ("a comment behind its data", b"endstream\n", b"endstream % end\n"),
+                    ("endobj on the line of endstream", b"endstream\nendobj", b"endstream endobj"),
+                    ("CR LF line ends", b"endstream\nendobj\n", b"endstream\r\nendobj\r\n"),
+                ]
+            },
             "updated, two tables and pointers": updated_pdf(),
         },
         {
@@ -301,10 +320,7 @@ CASES = [
                 f"xref stream without an end, {name}": pdf(version=b"1.7", xref_stream=True)
                 .replace(b"endstream\n", b"")
                 .replace(b"4 0 obj\n<<", b"4 0 obj\n<<" + comment)
-                .replace(
-                    b"startxref",
-                    b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\nstartxref",
-                )
+                .replace(b"startxref", OTHER_STREAM + b"startxref")
                 for name, comment in [
                     ("before another stream", b""),
                     ("with the word in a comment", b"\n/Type /XRef % endstream\n"),
@@ -421,11 +437,11 @@ CASES = [
             },
             "an empty IDAT chunk before the image data": png(extra=png_chunk(b"IDAT", b"")),
             **{
-                f"{count} text chunks, then 64 MiB of image data": png(
+                f"{count} text chunks, then {size} MiB of image data": png(
                     image=False,
-                    extra=png_chunk(b"tEXt", b"Title\x00x") * count + png_chunk(b"IDAT", LARGE_IMAGE),
+                    extra=png_chunk(b"tEXt", b"Title\x00x") * count + large_image(size),
                 )
-                for count in (8, 9)
+                for count, size in ((8, 64), (9, 256))
             },
             **{
                 f"2,000 times {word} {place} nine chunks": png_with_decoys(decoys, place)
@@ -487,6 +503,14 @@ CASES = [
             "empty IDAT chunk": png(image=False, extra=png_chunk(b"IDAT", b"")),
             "IDAT chunk longer than the file": patch(png(), 33, b"\x00\x00\x10\x00"),
             "no IEND chunk": png()[:-12],
+            **{
+                f"{count} text chunks, zeros after the image": png(
+                    extra=png_chunk(b"tEXt", b"Title\x00x") * count
+                )[:-12]
+                + bytes(12)
+                + png_chunk(b"IEND", b"")
+                for count in (0, 8, 9)
+            },
         },
     ),
     (

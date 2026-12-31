@@ -21,10 +21,10 @@ private rule PDF_Structure
         // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
         // is in a string, which is in round brackets.
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
-        // The end of a dictionary with the start of its data, and the ends of data and object
+        // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        $endstream = "endstream"
-        $endobj = "endobj"
+        // The header, or the end of an object. Behind data, it starts with "endstream".
+        $object_end = /%PDF-|(endstream([\s\x00]|%[^\r\n]*[\r\n])*|[\r\n>][ \t\x00]*)endobj/
 
     condition:
         // Header validation
@@ -42,19 +42,14 @@ private rule PDF_Structure
         // Required PDF elements
         (
             ($xref and $trailer) or   // Cross-reference table with its trailer,
-            // or the stream that replaces both. Its data has to start and end in the object.
-            // The last cross-reference stream is near the end of the file, so its object is
-            // one of the last 1,000, and the first one that ends behind the type.
-            for any x in (@xref_stream[#xref_stream]) : (
-                for any i in (0..1000) : (
-                    for any end in (@endobj[#endobj - i]) : (
-                        end > x and
-                        not $endobj in (x..end - 1) and
-                        for any j in (0..1000) : (
-                            @data[#data - j] > x and
-                            $endstream in (@data[#data - j]..end)
-                        )
-                    )
+            // or the stream that replaces both. An object goes from one end to the next, and
+            // its data has to start and end in it. The cross-reference stream is near the end
+            // of the file, so this looks at the last 2,000 ends.
+            for any i in (0..2000) : (
+                for any end in (@object_end[#object_end - i]) : (
+                    uint32be(end) == 0x656E6473 and    // "ends"
+                    $xref_stream in (@object_end[#object_end - i - 1]..end) and
+                    $data in (@object_end[#object_end - i - 1]..end)
                 )
             )
         ) and
