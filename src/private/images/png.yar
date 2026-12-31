@@ -24,19 +24,20 @@ private rule PNG_Structure
         uint32be(16) != 0 and             // Width > 0
         uint32be(20) != 0 and             // Height > 0
 
-        // Valid bit depth (1, 2, 4, 8, or 16)
+        // Bit depths that the color type allows
         (
-            uint8(24) == 1 or
-            uint8(24) == 2 or
-            uint8(24) == 4 or
-            uint8(24) == 8 or
-            uint8(24) == 16
+            // Grayscale (0) and indexed color (3), which has no 16-bit samples
+            (uint8(25) == 0 and uint8(24) == 16) or
+            (
+                (uint8(25) == 0 or uint8(25) == 3) and
+                (uint8(24) == 1 or uint8(24) == 2 or uint8(24) == 4 or uint8(24) == 8)
+            ) or
+            // Truecolor (2), and grayscale (4) or truecolor (6) with alpha
+            (
+                (uint8(25) == 2 or uint8(25) == 4 or uint8(25) == 6) and
+                (uint8(24) == 8 or uint8(24) == 16)
+            )
         ) and
-
-        // Valid color type (0, 2, 3, 4, 6)
-        uint8(25) <= 6 and
-        uint8(25) != 1 and
-        uint8(25) != 5 and
 
         // Compression method must be 0
         uint8(26) == 0 and
@@ -47,8 +48,26 @@ private rule PNG_Structure
         // Interlace method must be 0 or 1
         uint8(28) <= 1 and
 
-        // At least one image data chunk
-        $idat in (37..filesize-20) and
+        // At least one image data chunk, not just the letters IDAT in another chunk.
+        // Looking at the first 100 keeps the scan of a file full of these letters fast.
+        for any i in (1..100) : (
+            // Either the first chunk after IHDR or behind it
+            (@idat[i] == 37 or @idat[i] >= 49 + uint32be(33)) and
+
+            // It has data and ends before the IEND chunk
+            uint32be(@idat[i]-4) > 0 and
+            uint32be(@idat[i]-4) <= filesize - 20 - @idat[i] and
+
+            // Another IDAT, IEND or an ancillary chunk, with a lowercase letter, follows
+            (
+                uint32be(@idat[i] + uint32be(@idat[i]-4) + 12) == 0x49444154 or
+                uint32be(@idat[i] + uint32be(@idat[i]-4) + 12) == 0x49454E44 or
+                (
+                    uint8(@idat[i] + uint32be(@idat[i]-4) + 12) >= 0x61 and
+                    uint8(@idat[i] + uint32be(@idat[i]-4) + 12) <= 0x7A
+                )
+            )
+        ) and
 
         // Must end with IEND chunk
         uint32be(filesize-8) == 0x49454E44   // "IEND"

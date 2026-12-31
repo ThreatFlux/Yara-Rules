@@ -85,20 +85,33 @@ def tiff(order):
     return data + struct.pack(order + "I", 0)
 
 
-def png(depth=8, colour=2, filter_method=0, size=1):
-    """A black square image, size pixels wide."""
+# The bit depths that each PNG colour type allows
+PNG_FORMATS = [
+    *((depth, 0) for depth in (1, 2, 4, 8, 16)),
+    *((depth, 3) for depth in (1, 2, 4, 8)),
+    *((depth, colour) for colour in (2, 4, 6) for depth in (8, 16)),
+]
 
-    def chunk(kind, body):
-        crc = zlib.crc32(kind + body)
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
 
+def png_chunk(kind, body):
+    crc = zlib.crc32(kind + body)
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
+
+
+def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True):
+    """A black square image, size pixels wide; extra chunks go before its data."""
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour, 1)
     row = b"\x00" * (1 + (size * depth * channels + 7) // 8) * size
     data = b"\x89PNG\r\n\x1a\n"
-    data += chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, depth, colour, 0, filter_method, 0))
+    data += png_chunk(
+        b"IHDR", struct.pack(">IIBBBBB", size, size, depth, colour, 0, filter_method, 0)
+    )
     if colour == 3:
-        data += chunk(b"PLTE", b"\x00\x00\x00")
-    return data + chunk(b"IDAT", zlib.compress(row)) + chunk(b"IEND", b"")
+        data += png_chunk(b"PLTE", b"\x00\x00\x00")
+    data += extra
+    if image:
+        data += png_chunk(b"IDAT", zlib.compress(row))
+    return data + png_chunk(b"IEND", b"")
 
 
 def ico(kind=1, size=1, count=1):
@@ -145,6 +158,10 @@ CASES = [
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
             "CR line ends": pdf().replace(b"\n", b"\r"),
+            "spaces before trailer and startxref": pdf()
+            .replace(b"trailer\n", b" \t trailer\n")
+            .replace(b"startxref\n", b"  startxref\n"),
+            "trailer after a comment": pdf().replace(b"trailer\n", b"% trailer <<\ntrailer\n"),
             "comment after trailer": pdf().replace(b"trailer\n", b"trailer\n% a comment\n"),
             "comments after xref and startxref": pdf()
             .replace(b"\nxref\n", b"\nxref % table\n")
@@ -173,6 +190,21 @@ CASES = [
             "table without entries": cut(pdf(), b"0000000000 65535 f", b"trailer"),
             "no table, but the word xref": cut(
                 pdf(b"/T (an xref 1 trailer) "), b"\nxref\n", b"\ntrailer"
+            ),
+            **{
+                f"{token.decode()} only in a comment, {name}": pdf().replace(
+                    b"\n" + token, before + token
+                )
+                for token in (b"xref", b"trailer", b"startxref")
+                for name, before in [
+                    ("at the line start", b"\n%"),
+                    ("after a space", b"\n% "),
+                    ("after other text", b"\n%% the old "),
+                    ("CR line end", b"\r%"),
+                ]
+            },
+            "xref stream type only in a comment": pdf(version=b"1.7", xref_stream=True).replace(
+                b"<< /Type /XRef", b"<< % /Type /XRef\n"
             ),
             "no trailer": cut(pdf(), b"trailer", b"startxref"),
             "trailer dictionary only in a comment": pdf().replace(b"trailer\n<<", b"trailer\n%<<"),
@@ -271,7 +303,14 @@ CASES = [
         "PNG_Structure",
         {
             f"depth {depth}, colour type {colour}": png(depth, colour)
-            for depth, colour in [(1, 0), (2, 3), (4, 3), (8, 6), (16, 2)]
+            for depth, colour in PNG_FORMATS
+        }
+        | {
+            "text with the word IDAT, then an image": png(
+                extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
+            ),
+            "an empty IDAT chunk before the image data": png(extra=png_chunk(b"IDAT", b"")),
+            "text after the image": png()[:-12] + png_chunk(b"tEXt", b"Title\x00x") + png()[-12:],
         },
         {
             **{
@@ -281,8 +320,25 @@ CASES = [
             "PNG magic only": patch(bytes(64), 0, png()[:8]),
             "invalid depth": png(depth=3),
             "invalid colour type": png(colour=5),
+            **{
+                f"depth {depth} is not allowed for colour type {colour}": png(depth, colour)
+                for colour in (0, 2, 3, 4, 6)
+                for depth in (1, 2, 4, 8, 16)
+                if (depth, colour) not in PNG_FORMATS
+            },
             "invalid filter method": png(filter_method=1),
-            "no IDAT chunk": png()[:33] + png()[-12:],
+            "no IDAT chunk": png(image=False),
+            "only text with the word IDAT": png(
+                image=False, extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
+            ),
+            "only text that ends with IDAT": png(
+                image=False, extra=png_chunk(b"tEXt", b"Comment\x00IDAT")
+            ),
+            "only a private chunk with an image in it": png(
+                image=False, extra=png_chunk(b"prVt", png())
+            ),
+            "empty IDAT chunk": png(image=False, extra=png_chunk(b"IDAT", b"")),
+            "IDAT chunk longer than the file": patch(png(), 33, b"\x00\x00\x10\x00"),
             "no IEND chunk": png()[:-12],
         },
     ),

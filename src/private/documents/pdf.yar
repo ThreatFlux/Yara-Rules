@@ -12,13 +12,14 @@ private rule PDF_Structure
         $header = "%PDF-"
         $eof_marker = "%%EOF"
         // NUL is white space in a PDF, and a comment may stand where white space may
+        // Each keyword stands at the start of a line, so it is not part of a comment itself
         // Pointer to the last cross-reference section, with the EOF marker that ends the file
-        $startxref = /startxref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+([\s\x00]|%([^%\r\n][^\r\n]*)?[\r\n])*%%EOF.{0,5}$/s
-        // Table marker at the start of a line, then a subsection with at least one entry
-        $xref = /[\r\n]xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
-        $trailer = /trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
+        $startxref = /[\r\n][\s\x00]*startxref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+([\s\x00]|%([^%\r\n][^\r\n]*)?[\r\n])*%%EOF.{0,5}$/s
+        // Table marker, then a subsection with at least one entry
+        $xref = /[\r\n][\s\x00]*xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
+        $trailer = /[\r\n][\s\x00]*trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
         // PDF 1.5+ cross-reference stream
-        $xref_stream = /\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef\b/
+        $xref_stream = /[\r\n][^%\r\n]*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef\b/
 
     condition:
         // Header validation
