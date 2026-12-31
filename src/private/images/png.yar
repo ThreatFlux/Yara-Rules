@@ -153,67 +153,63 @@ private rule PNG_Structure
         (
             uint8(25) != 3 or
 
-            // The palette is one of the first seven chunks. The image data is one of the three
-            // chunks behind it, or follows later: from there on, outside of the embedded images,
-            // which are between a start and the next end.
+            // The palette is one of the first seven chunks, and none of those before it is image
+            // data, so that it is before all of it. Each line checks a chunk that is passed.
             for any a in (
                 33,
                 45 + uint32be(33),
                 57 + uint32be(33) + uint32be(45 + uint32be(33))
             ) : (
+                (a == 33 or uint32be(37) != 0x49444154) and
+                (a <= 45 + uint32be(33) or uint32be(49 + uint32be(33)) != 0x49444154) and
                 for any b in (
                     a,
                     a + 12 + uint32be(a),
                     a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))
                 ) : (
+                    (b == a or uint32be(a + 4) != 0x49444154) and
+                    (
+                        b <= a + 12 + uint32be(a) or
+                        uint32be(a + 16 + uint32be(a)) != 0x49444154
+                    ) and
                     for any c in (
                         b,
                         b + 12 + uint32be(b),
                         b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))
                     ) : (
+                        (c == b or uint32be(b + 4) != 0x49444154) and
+                        (
+                            c <= b + 12 + uint32be(b) or
+                            uint32be(b + 16 + uint32be(b)) != 0x49444154
+                        ) and
                         uint32be(c + 4) == 0x504C5445 and    // "PLTE"
                         uint32be(c) > 0 and uint32be(c) % 3 == 0 and
-                        uint32be(c) <= 3 * (1 << uint8(24)) and
-                        (
-                            for any d in (c + 12 + uint32be(c)) : (
-                                uint32be(d + 4) == 0x49444154 or
-                                uint32be(d + 16 + uint32be(d)) == 0x49444154 or
-                                uint32be(
-                                    d + 28 + uint32be(d) + uint32be(d + 12 + uint32be(d))
-                                ) == 0x49444154
-                            ) or
-                            for any d in (c + 12 + uint32be(c)) : (
-                                // More than IEND follows
-                                d + 48 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
-                                    uint32be(
-                                        d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d))
-                                    ) < filesize
-                            ) and
-                            (
-                                ($large_idat in (c..filesize) and filesize > 512MB) or
-                                for any n in (0..50) : (
-                                    (
-                                        (n == 0 or @iend[n] < c) and
-                                        (
-                                            $idat in (c..@start[n + 2]) or
-                                            (#start == n + 1 and $idat in (c..filesize))
-                                        )
-                                    ) or
-                                    (
-                                        @iend[n] > c and
-                                        (
-                                            $idat in (@iend[n]..@start[n + 2]) or
-                                            (#start == n + 1 and $idat in (@iend[n]..filesize))
-                                        )
-                                    )
-                                )
-                            )
-                        )
+                        uint32be(c) <= 3 * (1 << uint8(24))
                     )
                 )
             ) or
 
-            // Later, a palette is what looks like one and is followed by another chunk
+            // Later, a palette is what looks like one and is followed by another chunk. None of
+            // the first seven chunks is image data then.
+            not (
+                for any a in (
+                    33,
+                    45 + uint32be(33),
+                    57 + uint32be(33) + uint32be(45 + uint32be(33))
+                ) : (
+                    for any b in (
+                        a,
+                        a + 12 + uint32be(a),
+                        a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))
+                    ) : (
+                        uint32be(b + 4) == 0x49444154 or
+                        uint32be(b + 16 + uint32be(b)) == 0x49444154 or
+                        uint32be(
+                            b + 28 + uint32be(b) + uint32be(b + 12 + uint32be(b))
+                        ) == 0x49444154
+                    )
+                )
+            ) and
             for any i in (1..1000) : (
                 for any c in (@palette[i], @palette[#palette + 1 - i]) : (
                     uint32be(c) > 0 and uint32be(c) % 3 == 0 and
@@ -277,6 +273,31 @@ private rule PNG_Structure
                                     $idat in (@iend[n]..@start[n + 2]) or
                                     (#start == n + 1 and $idat in (@iend[n]..filesize))
                                 )
+                            )
+                        )
+                    ) and
+                    // Not one of the five chunks behind the start of image data
+                    not (
+                        for any k in (1..1000) : (
+                            for any d in (
+                                @idat[k] + 12 + uint32be(@idat[k]),
+                                @idat[k] + 36 + uint32be(@idat[k]) +
+                                    uint32be(@idat[k] + 12 + uint32be(@idat[k])) +
+                                    uint32be(
+                                        @idat[k] + 24 + uint32be(@idat[k]) +
+                                        uint32be(@idat[k] + 12 + uint32be(@idat[k]))
+                                    ),
+                                @idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k]),
+                                @idat[#idat + 1 - k] + 36 + uint32be(@idat[#idat + 1 - k]) +
+                                    uint32be(@idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k])) +
+                                    uint32be(
+                                        @idat[#idat + 1 - k] + 24 + uint32be(@idat[#idat + 1 - k]) +
+                                        uint32be(@idat[#idat + 1 - k] + 12 + uint32be(@idat[#idat + 1 - k]))
+                                    )
+                            ) : (
+                                d == c or
+                                d + 12 + uint32be(d) == c or
+                                d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) == c
                             )
                         )
                     ) and

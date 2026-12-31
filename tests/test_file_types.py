@@ -286,6 +286,22 @@ CASES = [
                 ]
             },
             **{
+                f"xref stream with {name}, {count} sections": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", entry + b" /Index [0 5" + b" 99999 1" * count + b"]")
+                for count in (0, 60, 1900)
+                for name, entry in [
+                    ("another dictionary before the type", b"/A << /Type /B >> /Type /XRef"),
+                    ("another dictionary behind the type", b"/Type /XRef /A <</Type /B>>"),
+                    ("dictionaries on both sides", b"/A <</B <</C 1>>>>/Type/XRef/D<</E 1>>"),
+                    ("a dictionary in another one on lines", b"/A\n<<\n/B <<\n>>\n>>\n/Type /XRef"),
+                    ("hexadecimal strings", b"/ID [<3E3E> <3C>] /Type /XRef/A<3e>"),
+                    ("brackets in a string", b"/A (>> <<) /Type /XRef /B (<)"),
+                    ("brackets in a comment", b"/A 1 % >> <\n/Type /XRef % <<\n"),
+                    ("a list of dictionaries", b"/A [<< /B 1 >> << /B 2 >>] /Type /XRef"),
+                ]
+            },
+            **{
                 f"xref stream, {count} more bytes in the dictionary": pdf(
                     version=b"1.7", xref_stream=True
                 ).replace(b"/Type /XRef", b"/Type /XRef /X (" + b"x" * count + b")")
@@ -451,6 +467,19 @@ CASES = [
                     ("without", text),
                     ("behind", b"LIST " + text),
                     ("before", text + b" LIST"),
+                ]
+            },
+            **{
+                f"xref stream type only in {name}, with {count} sections": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", b"%b /Index [0 5%b]" % (entry, b" 99999 1" * count))
+                for count in (0, 60, 1900)
+                for name, entry in [
+                    ("another dictionary", b"/Metadata << /Type /XRef >>"),
+                    ("another dictionary on lines", b"/Metadata\n<<\n/Type /XRef\n>>\n"),
+                    ("another dictionary with entries", b"/A << /B (b) /Type /XRef /C <3E> >>"),
+                    ("a dictionary in another one", b"/A << /B <<\n/Type /XRef\n>> /C 1 >>"),
+                    ("a list of dictionaries", b"/A [<< /Type /B >> << /Type /XRef >>]"),
                 ]
             },
             "another type that starts like that of an xref stream": pdf(
@@ -624,6 +653,17 @@ CASES = [
             },
             "truecolour with a palette": png(palette=bytes(6)),
             **{
+                f"indexed colours, palette behind {count} text chunks, then {name}": behind_image(
+                    indexed_png(TITLE * count + PALETTE), data
+                )
+                for count in (0, 1, 5, 6, 7, 9, 20)
+                for name, data in [
+                    ("two image chunks", png_chunk(b"IDAT", b"")),
+                    ("an image and a text", TITLE),
+                    ("an image with a private image behind it", PRIVATE_IMAGE + TITLE),
+                ]
+            },
+            **{
                 f"palette behind {count} text chunks and PLTE in {name}, {after} more": indexed_png(
                     TITLE * count + data + png_chunk(b"PLTE", bytes(3)) + TITLE * after
                 )
@@ -776,6 +816,19 @@ CASES = [
             "only text that ends with IDAT": png(
                 image=False, extra=png_chunk(b"tEXt", b"Comment\x00IDAT")
             ),
+            **{
+                f"{count} text chunks, image, {between} more, palette and {name}": behind_image(
+                    indexed_png(TITLE * count), TITLE * between + PALETTE + data
+                )
+                for count in (0, 1, 5, 6, 7, 9, 20)
+                for between in (0, 1, 2, 4)
+                for name, data in [
+                    ("nothing", b""),
+                    ("an empty image chunk", png_chunk(b"IDAT", b"")),
+                    ("more image data", png_chunk(b"IDAT", zlib.compress(bytes(2)))),
+                    ("a text, then more image data", TITLE + png_chunk(b"IDAT", b"x\x9c")),
+                ]
+            },
             **{
                 f"{count} text chunks, and only a private chunk with an image in it, {name}": data
                 for count in (0, 6, 9, 20)
