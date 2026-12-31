@@ -18,24 +18,24 @@ private rule PDF_Structure
         // Table marker, then a subsection with at least one entry
         $xref = /[\r\n][\s\x00]*xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
         $trailer = /[\r\n][\s\x00]*trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
-        // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
-        // is in a string, which is in round brackets. The type is not in a string that starts
-        // on an earlier line either: each bracket from there to the data has its partner. A
-        // match can only be about 1,000 bytes long, so it can also end in the part of the
-        // dictionary that can be longer, the list of object numbers.
-        $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00<>\[\]{}\/][^()%]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))[^()%]*)*(>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]|\/Index[\s\x00]*\[[0-9\s\x00]{400})/
-        // The same with a long list in front of the type, and the start of such a list, which
-        // is not in a comment either
-        $xref_stream_after_index = /[0-9\s\x00]{400}\]([^()%]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00<>\[\]{}\/][^()%]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))[^()%]*)*>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        $long_index = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Index[\s\x00]*\[[0-9\s\x00]{400}/
+        // PDF 1.5+ cross-reference stream. Its type is not in a comment, which starts with a %,
+        // and not in a string, which is in round brackets: from the start of the object, or up
+        // to the data, each bracket has its partner. A match can only be about 1,000 bytes
+        // long, so there is one string for each.
+        $xref_object = /obj([\s\x00]|%[^\r\n]*[\r\n])*<<([^()%]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
+        // The part of the dictionary that can be longer is the list of object numbers. If the
+        // type is behind it on the same line, this starts in the list instead of at the line,
+        // and that list must not be in a comment.
+        $xref_stream = /([\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*|[0-9\s\x00]{400}\]([^()%]|%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*)\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef([\s\x00<>\[\]{}\/][^()%]*)?((%[^\r\n]*[\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))[^()%]*)*>>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
+        $long_comment = /([\r\n]|[0-9\s\x00]{20}\])([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*%[^\r\n]*\[[0-9 \t\x00]{400}/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
         // The end of an object with data, which the next object or section has to follow.
         // Otherwise it is text in a string or in a comment. At the start of a line it is not in
         // a comment, so there the next object can also be on the same line.
         $stream_end = /[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
-        // The same, the end of any other object, or the header as the first of all
-        $object_end = /^%PDF-|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
+        // The same, the end of any other object, or the header, up to the next object
+        $object_end = /^%PDF-[^\r\n]*[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*[0-9]+\s+[0-9]+\s+obj|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
 
     condition:
         // Header validation
@@ -57,17 +57,14 @@ private rule PDF_Structure
             // or the stream that replaces both. An object goes from one end to the next, and
             // its data has to start and end in it. The cross-reference stream is near the end
             // of the file, so this looks at the last 2,000 ends.
-            ($xref_stream or $xref_stream_after_index) and $data and $stream_end and
+            $data and $stream_end and
             for any i in (0..2000) : (
                 for any end in (@object_end[#object_end - i]) : (
                     // "ends" is a shortcut, because the string is slower
                     (uint32be(end + 1) == 0x656E6473 or $stream_end at end) and
-                    (
-                        $xref_stream in (@object_end[#object_end - i - 1]..end) or
-                        (
-                            $long_index in (@object_end[#object_end - i - 1]..end) and
-                            $xref_stream_after_index in (@object_end[#object_end - i - 1]..end)
-                        )
+                    for any start in (@object_end[#object_end - i - 1] + !object_end[#object_end - i - 1] - 3) : (
+                        $xref_object at start or
+                        ($xref_stream in (start..end) and not $long_comment in (start..end))
                     ) and
                     $data in (@object_end[#object_end - i - 1]..end)
                 )

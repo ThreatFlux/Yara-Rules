@@ -421,11 +421,37 @@ CASES = [
                 for place, entries in [("behind", text + b" %b"), ("before", b"%b " + text)]
             },
             **{
-                f"xref stream type in a comment with {count} sections": pdf(
+                f"xref stream type in a comment {place} {count} sections": pdf(
                     version=b"1.7", xref_stream=True
                 ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
                 for count in (0, 1, 10, 40, 50, 60, 100, 500, 1900)
-                for entries in [b"%% %b /Type /XRef\n", b"/X 1 %% /Type /XRef %b\n"]
+                for place, entries in [
+                    ("behind", b"%% %b /Type /XRef\n"),
+                    ("before", b"/X 1 %% /Type /XRef %b\n"),
+                ]
+            },
+            **{
+                f"xref stream type and {count} sections in {name}, {place} real ones": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(
+                    b"/Type /XRef",
+                    entries.replace(b"LIST", b"/Index [0 5" + b" 99999 1" * count + b"]"),
+                )
+                for count in (1, 60, 1900)
+                for name, text in [
+                    ("a string", b"/Note (/Type /XRef LIST)"),
+                    ("a string, list first", b"/Note (LIST /Type /XRef)"),
+                    ("a line of a string", b"/Note (\n/Type /XRef LIST)"),
+                    ("a line of a string, list first", b"/Note (\nLIST /Type /XRef\n)"),
+                    ("a comment", b"% /Type /XRef LIST\n"),
+                    ("a comment, list first", b"% LIST /Type /XRef\n"),
+                    ("a comment with brackets", b"% (1) LIST /Type /XRef\n"),
+                ]
+                for place, entries in [
+                    ("without", text),
+                    ("behind", b"LIST " + text),
+                    ("before", text + b" LIST"),
+                ]
             },
             "another type that starts like that of an xref stream": pdf(
                 version=b"1.7", xref_stream=True
