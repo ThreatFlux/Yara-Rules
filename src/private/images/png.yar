@@ -143,7 +143,8 @@ private rule PNG_Structure
             )
         ) and
 
-        // Indexed color needs a palette before the image data, with 1 to 256 colors of 3 bytes
+        // Indexed color needs a palette before the image data, with at least one color of
+        // 3 bytes, and no more colors than the bit depth can count: 2, 4, 16 or 256
         (
             uint8(25) != 3 or
 
@@ -165,7 +166,8 @@ private rule PNG_Structure
                         b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))
                     ) : (
                         uint32be(c + 4) == 0x504C5445 and    // "PLTE"
-                        uint32be(c) > 0 and uint32be(c) <= 768 and uint32be(c) % 3 == 0 and
+                        uint32be(c) > 0 and uint32be(c) % 3 == 0 and
+                        uint32be(c) <= 3 * (1 << uint8(24)) and
                         for any d in (c + 12 + uint32be(c)) : (
                             uint32be(d + 4) == 0x49444154 or
                             uint32be(d + 16 + uint32be(d)) == 0x49444154 or
@@ -193,7 +195,8 @@ private rule PNG_Structure
                         // From the seventh chunk on
                         c >= a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
                             uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))) and
-                        uint32be(c) > 0 and uint32be(c) <= 768 and uint32be(c) % 3 == 0 and
+                        uint32be(c) > 0 and uint32be(c) % 3 == 0 and
+                        uint32be(c) <= 3 * (1 << uint8(24)) and
                         for any d in (c + 12 + uint32be(c)) : (
                             d + 12 + uint32be(d) <= filesize and
                             (

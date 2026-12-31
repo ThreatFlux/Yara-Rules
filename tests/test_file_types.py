@@ -116,9 +116,9 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True, palet
     return data + png_chunk(b"IEND", b"")
 
 
-def indexed_png(extra, image=True):
+def indexed_png(extra, image=True, depth=8):
     """An image with indexed colours that has only the palettes in the extra chunks."""
-    data = png(colour=3, extra=extra, image=image)
+    data = png(depth=depth, colour=3, extra=extra, image=image)
     # Without the palette that png() puts behind the header
     return data[:33] + data[48:]
 
@@ -163,6 +163,19 @@ def ico(kind=1, size=1, count=1):
             "<BBBBHHII", size % 256, size % 256, 0, 0, *details, len(image), 6 + 16 * count
         )
     return data + image
+
+
+def bitmap_icon(*palettes):
+    """An icon with an image of one pixel for each (colours, bits per pixel)."""
+    entries, images = b"", b""
+    for colours, bits in palettes:
+        # The height counts the mask too. One row of colours and one of the mask, 4 bytes each.
+        image = struct.pack("<IiiHHIIiiII", 40, 1, 2, 1, bits, 0, 8, 0, 0, colours, 0)
+        image += bytes(4 * colours + 8)
+        offset = 6 + 16 * len(palettes) + len(images)
+        entries += struct.pack("<BBBBHHII", 1, 1, colours, 0, 1, bits, len(image), offset)
+        images += image
+    return struct.pack("<HHH", 0, 1, len(palettes)) + entries + images
 
 
 def seven_zip():
@@ -493,6 +506,9 @@ CASES = [
             "cursor": ico(kind=2),
             "256x256 icon": ico(size=256),
             "three images": ico(count=3),
+            "image with 64 colours": bitmap_icon((64, 8)),
+            "images with 64 and 16 colours": bitmap_icon((64, 8), (16, 4)),
+            "images with 16 and 255 colours": bitmap_icon((16, 4), (255, 8)),
         },
         {
             "big-endian type": patch(ico(), 2, b"\x00\x01"),
@@ -507,6 +523,9 @@ CASES = [
             "second of three images inside the directory": patch(
                 ico(count=3), 18 + 16, struct.pack("<I", 22)
             ),
+            "images with 64 and 16 colours, cut off by one byte": bitmap_icon((64, 8), (16, 4))[
+                :-1
+            ],
             "one of three images outside the file": patch(
                 ico(count=3), 18 + 16, struct.pack("<I", 1 << 20)
             ),
@@ -535,6 +554,13 @@ CASES = [
             "palette, then nine text chunks": png(
                 colour=3, extra=png_chunk(b"tEXt", b"Title\x00x") * 9
             ),
+            **{
+                f"depth {depth} with {2 ** depth} colours, {count} text chunks": indexed_png(
+                    TITLE * count + png_chunk(b"PLTE", bytes(3 * 2**depth)), depth=depth
+                )
+                for depth in (1, 2, 4, 8)
+                for count in (0, 9)
+            },
             "truecolour with a palette": png(palette=bytes(6)),
             **{
                 f"palette behind {count} text chunks and the word PLTE in {name}": indexed_png(
@@ -605,6 +631,13 @@ CASES = [
                     ("palette of 4 bytes", png_chunk(b"PLTE", bytes(4))),
                     ("palette with 257 colours", png_chunk(b"PLTE", bytes(771))),
                 ]
+                for count in (0, 9)
+            },
+            **{
+                f"depth {depth} with {2 ** depth + 1} colours, {count} text chunks": indexed_png(
+                    TITLE * count + png_chunk(b"PLTE", bytes(3 * 2**depth + 3)), depth=depth
+                )
+                for depth in (1, 2, 4, 8)
                 for count in (0, 9)
             },
             **{

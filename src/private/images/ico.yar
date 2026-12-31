@@ -24,8 +24,8 @@ private rule ICO_Structure
             (
                 // Width and height (bytes 6 and 7) can hold any value: 0 means 256 pixels
 
-                // Color information
-                uint8(8 + (i * 16)) <= 32 and     // Valid color palette size
+                // The number of colors (byte 8) can hold any value too: 0 means 256 or more
+
                 uint8(9 + (i * 16)) == 0 and      // Reserved must be 0
 
                 // Valid size and offset
