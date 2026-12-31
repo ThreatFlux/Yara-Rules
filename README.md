@@ -72,7 +72,7 @@ make compile
 
 Before that it runs `make test-file-types`, which needs Python 3.8 or later. It builds sample files and checks that the PDF, tar, TIFF, ICO, 7-Zip, PNG and gzip rules match the valid ones and reject the damaged ones, and that `DETECT_CommandShell_PDF_Execution` can fire.
 
-Two of the samples are PNG files with 64 MiB and 256 MiB of image data; the others are small. The test needs about 900 MB of memory, and up to 260 MB in the folder for temporary files (`TMPDIR`), where it keeps one sample at a time and removes it at the end.
+Two of the samples are PNG files with 64 MiB and 256 MiB of image data; the others are small. The test needs about 900 MiB of memory. Allow at least 260 MiB of space in the folder for temporary files (`TMPDIR`), where it keeps one sample at a time and removes it at the end.
 
 The `bin_binaries.yar` and `usr_bin_binaries.yar` files are generated from the ELF files in `/bin` and `/usr/bin` of one Linux system, so they match that system's package versions. To rebuild them for the machine you are on, run these from the repository root:
 

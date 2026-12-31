@@ -576,6 +576,28 @@ CASES = [
                     ("before the palette", indexed_png(TITLE * 9 + PRIVATE_IMAGE + PALETTE)),
                     ("behind the palette", indexed_png(TITLE * 9 + PALETTE + PRIVATE_IMAGE)),
                     ("behind the image", behind_image(png(extra=TITLE * 9), PRIVATE_IMAGE)),
+                    *(
+                        (
+                            f"behind the image, then {count} text chunks",
+                            behind_image(png(extra=TITLE * 9), PRIVATE_IMAGE + TITLE * count),
+                        )
+                        for count in (1, 2, 20)
+                    ),
+                    (
+                        "before and behind the image, then a text chunk",
+                        behind_image(png(extra=TITLE * 9 + PRIVATE_IMAGE), PRIVATE_IMAGE + TITLE),
+                    ),
+                    (
+                        "on both sides of the palette and behind the image, then a text chunk",
+                        behind_image(
+                            indexed_png(TITLE * 9 + PRIVATE_IMAGE + PALETTE + PRIVATE_IMAGE),
+                            PRIVATE_IMAGE + TITLE,
+                        ),
+                    ),
+                    (
+                        "behind the image with a palette, then two text chunks",
+                        behind_image(indexed_png(TITLE * 9 + PALETTE), PRIVATE_IMAGE + TITLE * 2),
+                    ),
                     (
                         "behind the image with a palette",
                         behind_image(indexed_png(TITLE * 9 + PALETTE), PRIVATE_IMAGE),
@@ -683,6 +705,27 @@ CASES = [
                     (
                         "no palette, behind the image",
                         behind_image(indexed_png(TITLE * count), PRIVATE_IMAGE),
+                    ),
+                    (
+                        "no palette, behind the image, then a text chunk",
+                        behind_image(indexed_png(TITLE * count), PRIVATE_IMAGE + TITLE),
+                    ),
+                    (
+                        "truecolour, then a text chunk",
+                        png(image=False, extra=TITLE * count + PRIVATE_IMAGE + TITLE),
+                    ),
+                    (
+                        "twice, then a text chunk",
+                        png(image=False, extra=TITLE * count + PRIVATE_IMAGE * 2 + TITLE),
+                    ),
+                    (
+                        "with an image inside of it",
+                        png(
+                            image=False,
+                            extra=TITLE * count
+                            + png_chunk(b"prVt", png(extra=PRIVATE_IMAGE, colour=3))
+                            + TITLE,
+                        ),
                     ),
                 ]
             },

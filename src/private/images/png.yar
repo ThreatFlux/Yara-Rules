@@ -14,7 +14,9 @@ private rule PNG_Structure
         // is not in text, so only the other string can match text.
         $idat = { (0? | 1?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
         $large_idat = { (2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
-        // The last chunk of an image
+        // The start of an image, and its last chunk. Both are also there for an image that is
+        // inside a chunk, such as a thumbnail.
+        $start = { 89 50 4E 47 0D 0A 1A 0A 00 00 00 0D 49 48 44 52 }
         $iend = { 00 00 00 00 49 45 4E 44 AE 42 60 82 }
         // A palette of at most 1,023 bytes
         $palette = { 00 00 (00 | 01 | 02 | 03) ?? 50 4C 54 45 }
@@ -103,40 +105,43 @@ private rule PNG_Structure
 
             // Few files have more chunks before the image data. YARA cannot nest more loops,
             // so this looks for the same behind the ninth chunk, wherever the strings match.
-            for any a in (
-                69 + uint32be(33) + uint32be(45 + uint32be(33)) +
-                uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
-            ) : (
-                for any b in (
-                    a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
-                    uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
+            // Other data can match them many times, before the image data or after it, so this
+            // looks at the first and the last 1,000 places of each.
+            for any i in (1..1000) : (
+                for any c in (
+                    @idat[i], @idat[#idat + 1 - i],
+                    @large_idat[i], @large_idat[#large_idat + 1 - i]
                 ) : (
-                    // Other data can match them many times, before the image data or after it,
-                    // so this looks at the first and the last 1,000 places of each
-                    for any i in (1..1000) : (
-                        for any c in (
-                            @idat[i], @idat[#idat + 1 - i],
-                            @large_idat[i], @large_idat[#large_idat + 1 - i]
+                    uint32be(c) > 0 and
+                    c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c)) <= filesize and
+                    (
+                        uint32be(c + 16 + uint32be(c)) == 0x49444154 or
+                        uint32be(c + 16 + uint32be(c)) == 0x49454E44 or
+                        (
+                            uint8(c + 16 + uint32be(c)) >= 0x61 and
+                            uint8(c + 16 + uint32be(c)) <= 0x7A
+                        )
+                    ) and
+                    // Behind the ninth chunk
+                    for any a in (
+                        69 + uint32be(33) + uint32be(45 + uint32be(33)) +
+                        uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
+                    ) : (
+                        for any b in (
+                            a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
+                            uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
                         ) : (
-                            // Behind the ninth chunk
                             c >= b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
-                                uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) and
-                            uint32be(c) > 0 and
-                            c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c)) <= filesize and
-                            (
-                                uint32be(c + 16 + uint32be(c)) == 0x49444154 or
-                                uint32be(c + 16 + uint32be(c)) == 0x49454E44 or
-                                (
-                                    uint8(c + 16 + uint32be(c)) >= 0x61 and
-                                    uint8(c + 16 + uint32be(c)) <= 0x7A
-                                )
-                            ) and
-                            // Not in an image inside another chunk, which has an end of its
-                            // own. One such chunk can be right behind the image data.
-                            (
-                                c + 36 + uint32be(c) + uint32be(c + 12 + uint32be(c)) == filesize or
-                                not $iend in (c..filesize-13)
-                            )
+                                uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b)))
+                        )
+                    ) and
+                    // Not in an image inside another chunk, which ends later. If such images
+                    // follow, all those before have to end first. The file itself has the
+                    // first start.
+                    (
+                        not $iend in (c..filesize-13) or
+                        for any n in (0..50) : (
+                            (n == 0 or @iend[n] < c) and c < @start[n + 2]
                         )
                     )
                 )
@@ -186,30 +191,31 @@ private rule PNG_Structure
             ) or
 
             // Later, a palette is what looks like one and is followed by another chunk
-            for any a in (
-                69 + uint32be(33) + uint32be(45 + uint32be(33)) +
-                uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
-            ) : (
-                for any i in (1..1000) : (
-                    for any c in (@palette[i], @palette[#palette + 1 - i]) : (
-                        // From the seventh chunk on
+            for any i in (1..1000) : (
+                for any c in (@palette[i], @palette[#palette + 1 - i]) : (
+                    uint32be(c) > 0 and uint32be(c) % 3 == 0 and
+                    uint32be(c) <= 3 * (1 << uint8(24)) and
+                    // From the seventh chunk on
+                    for any a in (
+                        69 + uint32be(33) + uint32be(45 + uint32be(33)) +
+                        uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
+                    ) : (
                         c >= a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
-                            uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))) and
-                        uint32be(c) > 0 and uint32be(c) % 3 == 0 and
-                        uint32be(c) <= 3 * (1 << uint8(24)) and
-                        for any d in (c + 12 + uint32be(c)) : (
-                            d + 12 + uint32be(d) <= filesize and
-                            (
-                                uint32be(d + 4) == 0x49444154 or
-                                (uint8(d + 4) >= 0x61 and uint8(d + 4) <= 0x7A)
-                            ) and
-                            ($idat in (d..filesize) or $large_idat in (d..filesize)) and
-                            // Not in an image inside another chunk. One such chunk can be right
-                            // before or behind the image data.
-                            (
-                                d + 36 + uint32be(d) + uint32be(d + 12 + uint32be(d)) == filesize or
-                                not $iend in (d..filesize-13)
-                            )
+                            uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
+                    ) and
+                    for any d in (c + 12 + uint32be(c)) : (
+                        d + 12 + uint32be(d) <= filesize and
+                        (
+                            uint32be(d + 4) == 0x49444154 or
+                            (uint8(d + 4) >= 0x61 and uint8(d + 4) <= 0x7A)
+                        ) and
+                        ($idat in (d..filesize) or $large_idat in (d..filesize))
+                    ) and
+                    // Not in an image inside another chunk, as above
+                    (
+                        not $iend in (c..filesize-13) or
+                        for any n in (0..50) : (
+                            (n == 0 or @iend[n] < c) and c < @start[n + 2]
                         )
                     )
                 )
