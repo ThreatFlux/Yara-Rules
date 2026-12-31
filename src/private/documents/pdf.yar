@@ -23,14 +23,12 @@ private rule PDF_Structure
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        // The end of an object with data. It can stand right behind the data, where it looks
-        // like the end of a word in a comment or a string, but those do not go on with the
-        // next object or section.
+        // The end of an object with data. "endstream" can stand right behind the data, and
+        // "endobj" behind a dictionary. There they look like the end of a word in a comment or a
+        // string, but those do not go on with the next object or section on a new line.
         $stream_end = /[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
         // The same, the end of any other object, or the header as the first of all
-        $object_end = /^%PDF-|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n]([^%(\r\n]{0,255}>>)?[ \t\x00]*endobj/
-        // An object of that type without data, on one line and not in a comment or a string
-        $no_data = /[\r\n][^%(\r\n]{0,255}\/Type[ \t\x00]*\/XRef[^%(\r\n]{0,255}>>[ \t\x00]*endobj/
+        $object_end = /^%PDF-|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
 
     condition:
         // Header validation
@@ -46,22 +44,22 @@ private rule PDF_Structure
         $eof_marker in (filesize-10..filesize) and  // EOF marker near end
 
         // Required PDF elements
+        $startxref and                // Final startxref pointer
         (
             ($xref and $trailer) or   // Cross-reference table with its trailer,
             // or the stream that replaces both. An object goes from one end to the next, and
             // its data has to start and end in it. The cross-reference stream is near the end
             // of the file, so this looks at the last 2,000 ends.
+            $xref_stream and $data and $stream_end and
             for any i in (0..2000) : (
                 for any end in (@object_end[#object_end - i]) : (
                     // "ends" is a shortcut, because the string is slower
                     (uint32be(end + 1) == 0x656E6473 or $stream_end at end) and
                     $xref_stream in (@object_end[#object_end - i - 1]..end) and
-                    $data in (@object_end[#object_end - i - 1]..end) and
-                    not $no_data in (@object_end[#object_end - i - 1]..end)
+                    $data in (@object_end[#object_end - i - 1]..end)
                 )
             )
         ) and
-        $startxref and                // Final startxref pointer
 
         // Basic binary check
         uint8(1) == 0x50 and         // 'P'

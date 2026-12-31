@@ -116,6 +116,13 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True, palet
     return data + png_chunk(b"IEND", b"")
 
 
+def indexed_png(extra):
+    """An image with indexed colours that has only the palettes in the extra chunks."""
+    data = png(colour=3, extra=extra)
+    # Without the palette that png() puts behind the header
+    return data[:33] + data[48:]
+
+
 TITLE = png_chunk(b"tEXt", b"Title\x00x")
 # The start of a palette, or a whole one, that is only part of the data of another chunk
 FALSE_PALETTES = {
@@ -292,6 +299,11 @@ CASES = [
                         ]
                     ),
                     ("spaces before endstream", b"endstream\n", b"  endstream\n"),
+                    (
+                        "its type in the object before it",
+                        b"\nendobj\n4 0 obj",
+                        b"\nendobj\n5 0 obj\n<< /X << /Type /XRef >> >> endobj\n4 0 obj",
+                    ),
                     ("endstream behind the data", b"\nendstream\n", b"endstream\n"),
                     (
                         "endstream behind the data, comment before the pointer",
@@ -370,9 +382,21 @@ CASES = [
             "xref stream whose data ends only in a comment": pdf(version=b"1.7", xref_stream=True)
             .replace(b"endstream\n", b"")
             .replace(b"/XRef /Size", b"/XRef % xendstream endobj\n/Size"),
-            "xref dictionary on one line, before another stream": cut(
+            **{
+                f"xref dictionary on one line{name}, before another stream": cut(
+                    pdf(version=b"1.7", xref_stream=True), b"\nstream\nx", b"endobj\nstartxref"
+                )
+                .replace(b"/Type /XRef", b"/Type /XRef" + key)
+                .replace(b"startxref", OTHER_STREAM + b"startxref")
+                for name, key in [
+                    ("", b""),
+                    (" with a string", b" /ID [(x)]"),
+                    (" with brackets in a string", b" /ID [(\\(x \\) (y))]"),
+                ]
+            },
+            "xref dictionary on one line with a comment, before another stream": cut(
                 pdf(version=b"1.7", xref_stream=True), b"\nstream\nx", b"endobj\nstartxref"
-            ).replace(b"startxref", OTHER_STREAM + b"startxref"),
+            ).replace(b"endobj\nstartxref", b"endobj % end\n" + OTHER_STREAM + b"startxref"),
             **{
                 f"xref stream without an end, {name}": pdf(version=b"1.7", xref_stream=True)
                 .replace(b"endstream\n", b"")
@@ -486,10 +510,8 @@ CASES = [
             ),
             "truecolour with a palette": png(palette=bytes(6)),
             **{
-                f"palette behind {count} text chunks and the word PLTE in {name}": patch(
-                    png(extra=TITLE * count + data + png_chunk(b"PLTE", bytes(3)) + TITLE * after),
-                    25,
-                    b"\x03",
+                f"palette behind {count} text chunks and the word PLTE in {name}": indexed_png(
+                    TITLE * count + data + png_chunk(b"PLTE", bytes(3)) + TITLE * after
                 )
                 for name, data in FALSE_PALETTES.items()
                 for count, after in ((0, 0), (0, 1), (5, 2), (6, 9), (9, 0), (9, 9))
@@ -534,8 +556,8 @@ CASES = [
             "invalid depth": png(depth=3),
             "invalid colour type": png(colour=5),
             **{
-                f"indexed colours, {name}, {count} text chunks": patch(
-                    png(extra=png_chunk(b"tEXt", b"Title\x00PLTE") * count + palette), 25, b"\x03"
+                f"indexed colours, {name}, {count} text chunks": indexed_png(
+                    png_chunk(b"tEXt", b"Title\x00PLTE") * count + palette
                 )
                 for name, palette in [
                     ("no palette", b""),
@@ -546,15 +568,15 @@ CASES = [
                 for count in (0, 9)
             },
             **{
-                f"indexed colours, {count} text chunks, PLTE only in {name}": patch(
-                    png(extra=TITLE * count + data), 25, b"\x03"
+                f"indexed colours, {count} text chunks, PLTE only in {name}": indexed_png(
+                    TITLE * count + data
                 )
                 for name, data in FALSE_PALETTES.items()
                 for count in (0, 6, 9)
             },
             **{
-                f"indexed colours, palette behind the image, {count} text chunks": patch(
-                    png(extra=png_chunk(b"tEXt", b"Title\x00x") * count), 25, b"\x03"
+                f"indexed colours, palette behind the image, {count} text chunks": indexed_png(
+                    TITLE * count
                 )[:-12]
                 + png_chunk(b"tEXt", b"Title\x00x")
                 + png_chunk(b"PLTE", bytes(3))
