@@ -44,9 +44,15 @@ compile: $(COMPILED_RULES)
 compile-all: $(BUILD_DIR)/all.yarc
 	@echo "All rules compiled into a single file"
 
+define CHECK_PYTHON
+@command -v python3 >/dev/null 2>&1 || { echo "Python 3 not found. The file-type tests need 3.8 or later."; exit 1; }
+@python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || { echo "$$(python3 --version) is too old. The file-type tests need 3.8 or later."; exit 1; }
+endef
+
 # Check the private file-type rules against generated sample files
 test-file-types:
 	@echo "Testing file-type rules against sample files..."
+	$(CHECK_PYTHON)
 	@YARA="$(YARA)" python3 tests/test_file_types.py
 
 # Test rule syntax and file-type rules
@@ -81,8 +87,7 @@ check:
 	@echo "Checking YARA installation..."
 	@command -v $(YARA) >/dev/null 2>&1 || { echo "YARA not found. Please install YARA first."; exit 1; }
 	@command -v $(YARAC) >/dev/null 2>&1 || { echo "YARAC not found. Please install YARA first."; exit 1; }
-	@command -v python3 >/dev/null 2>&1 || { echo "Python 3 not found. The file-type tests need 3.8 or later."; exit 1; }
-	@python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' || { echo "$$(python3 --version) is too old. The file-type tests need 3.8 or later."; exit 1; }
+	$(CHECK_PYTHON)
 	@echo "YARA version: $$($(YARA) --version)"
 	@echo "$$(python3 --version)"
 	@echo "All dependencies satisfied."
