@@ -98,7 +98,7 @@ def png_chunk(kind, body):
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", crc)
 
 
-def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True):
+def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True, palette=None):
     """A black square image, size pixels wide; extra chunks go before its data."""
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour, 1)
     row = b"\x00" * (1 + (size * depth * channels + 7) // 8) * size
@@ -106,8 +106,10 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True):
     data += png_chunk(
         b"IHDR", struct.pack(">IIBBBBB", size, size, depth, colour, 0, filter_method, 0)
     )
-    if colour == 3:
-        data += png_chunk(b"PLTE", b"\x00\x00\x00")
+    if palette is None and colour == 3:
+        palette = b"\x00\x00\x00"
+    if palette is not None:
+        data += png_chunk(b"PLTE", palette)
     data += extra
     if image:
         data += png_chunk(b"IDAT", zlib.compress(row))
@@ -146,13 +148,13 @@ def seven_zip():
 
 
 def patch(data, offset, replacement):
-    return data[:offset] + replacement + data[offset + len(replacement):]
+    return data[:offset] + replacement + data[offset + len(replacement) :]
 
 
 def cut(data, start, end):
     """Remove the bytes from the last start marker up to the end marker after it."""
     first = data.rindex(start)
-    return data[:first] + data[data.index(end, first):]
+    return data[:first] + data[data.index(end, first) :]
 
 
 GZIP = gzip.compress(b"hello", mtime=0)
@@ -253,13 +255,21 @@ CASES = [
                 )
                 for name, objects in [
                     ("500 other streams", OTHER_STREAM * 500),
-                    ("a title with its type", b"5 0 obj\n<< /Title (a\n/Type /XRef\n) >>\nendobj\n"),
+                    (
+                        "a title with its type",
+                        b"5 0 obj\n<< /Title (a\n/Type /XRef\n) >>\nendobj\n",
+                    ),
                 ]
             },
             **{
                 f"xref stream with {name}": pdf(version=b"1.7", xref_stream=True).replace(old, new)
                 for name, old, new in [
                     ("endobj in a comment", b"/XRef /Size", b"/XRef % endobj\n/Size"),
+                    (
+                        "an arrow and endobj in a comment",
+                        b"/XRef /Size",
+                        b"/XRef % -> endobj\n/Size",
+                    ),
                     ("endobj in a string", b"/XRef /Size", b"/XRef /X (endobj) /Size"),
                     ("a comment behind its data", b"endstream\n", b"endstream % end\n"),
                     ("endobj on the line of endstream", b"endstream\nendobj", b"endstream endobj"),
@@ -423,6 +433,11 @@ CASES = [
                 f"depth {depth}, colour type {colour}": png(depth, colour)
                 for depth, colour in PNG_FORMATS
             },
+            "palette with 256 colours": png(colour=3, palette=bytes(768)),
+            "palette, then nine text chunks": png(
+                colour=3, extra=png_chunk(b"tEXt", b"Title\x00x") * 9
+            ),
+            "truecolour with a palette": png(palette=bytes(6)),
             "text with the word IDAT, then an image": png(
                 extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
             ),
@@ -462,6 +477,27 @@ CASES = [
             "PNG magic only": patch(bytes(64), 0, png()[:8]),
             "invalid depth": png(depth=3),
             "invalid colour type": png(colour=5),
+            **{
+                f"indexed colours, {name}, {count} text chunks": patch(
+                    png(extra=png_chunk(b"tEXt", b"Title\x00PLTE") * count + palette), 25, b"\x03"
+                )
+                for name, palette in [
+                    ("no palette", b""),
+                    ("empty palette", png_chunk(b"PLTE", b"")),
+                    ("palette of 4 bytes", png_chunk(b"PLTE", bytes(4))),
+                    ("palette with 257 colours", png_chunk(b"PLTE", bytes(771))),
+                ]
+                for count in (0, 9)
+            },
+            **{
+                f"indexed colours, palette behind the image, {count} text chunks": patch(
+                    png(extra=png_chunk(b"tEXt", b"Title\x00x") * count), 25, b"\x03"
+                )[:-12]
+                + png_chunk(b"tEXt", b"Title\x00x")
+                + png_chunk(b"PLTE", bytes(3))
+                + png_chunk(b"IEND", b"")
+                for count in (0, 9)
+            },
             **{
                 f"depth {depth} is not allowed for colour type {colour}": png(depth, colour)
                 for colour in (0, 2, 3, 4, 6)

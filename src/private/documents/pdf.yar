@@ -24,7 +24,7 @@ private rule PDF_Structure
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
         // The header, or the end of an object. Behind data, it starts with "endstream".
-        $object_end = /%PDF-|(endstream([\s\x00]|%[^\r\n]*[\r\n])*|[\r\n>][ \t\x00]*)endobj/
+        $object_end = /%PDF-|(endstream([\s\x00]|%[^\r\n]*[\r\n])*|([\r\n]|>>)[ \t\x00]*)endobj/
 
     condition:
         // Header validation

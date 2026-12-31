@@ -14,6 +14,8 @@ private rule PNG_Structure
         // is not in text, so only the other string can match text.
         $idat = { (0? | 1?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
         $large_idat = { (2? | 3? | 4? | 5? | 6? | 7?) ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        // A palette of at most 1,023 bytes
+        $palette = { 00 00 (00 | 01 | 02 | 03) ?? 50 4C 54 45 }
 
     condition:
         // Signature validation
@@ -41,6 +43,12 @@ private rule PNG_Structure
                 (uint8(25) == 2 or uint8(25) == 4 or uint8(25) == 6) and
                 (uint8(24) == 8 or uint8(24) == 16)
             )
+        ) and
+
+        // Indexed color needs a palette before the image data, with 1 to 256 colors of 3 bytes
+        (
+            uint8(25) != 3 or
+            (uint32be(@palette) > 0 and uint32be(@palette) <= 768 and uint32be(@palette) % 3 == 0)
         ) and
 
         // Compression method must be 0
@@ -83,6 +91,7 @@ private rule PNG_Structure
                             uint32be(d + 4) == 0x49444154 and
                             (uint8(d + 8) & 0x8F) == 0x08 and
                             uint32be(d) > 0 and
+                            (uint8(25) != 3 or @palette < d) and
                             d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)) <= filesize and
                             (
                                 uint32be(d + 16 + uint32be(d)) == 0x49444154 or
@@ -118,6 +127,7 @@ private rule PNG_Structure
                             c >= b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
                                 uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) and
                             uint32be(c) > 0 and
+                            (uint8(25) != 3 or @palette < c) and
                             c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c)) <= filesize and
                             (
                                 uint32be(c + 16 + uint32be(c)) == 0x49444154 or
