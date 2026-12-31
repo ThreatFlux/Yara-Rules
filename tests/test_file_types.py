@@ -142,6 +142,10 @@ CASES = [
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
             "CR line ends": pdf().replace(b"\n", b"\r"),
+            "comment after trailer": pdf().replace(b"trailer\n", b"trailer\n% a comment\n"),
+            "comments after xref and startxref": pdf()
+            .replace(b"\nxref\n", b"\nxref % table\n")
+            .replace(b"startxref\n", b"startxref % offset\n"),
             "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True).replace(
                 b"\n", b"\r"
             ),
@@ -156,6 +160,7 @@ CASES = [
                 pdf(b"/T (an xref 1 trailer) "), b"\nxref\n", b"\ntrailer"
             ),
             "no trailer": cut(pdf(), b"trailer", b"startxref"),
+            "trailer dictionary only in a comment": pdf().replace(b"trailer\n<<", b"trailer\n%<<"),
             "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
             "xref stream, no final pointer": cut(
                 pdf(version=b"1.7", xref_stream=True), b"startxref", b"%%EOF"
@@ -227,6 +232,8 @@ CASES = [
         "SevenZ_Structure",
         {"empty archive": seven_zip()},
         {
+            "only the signature": seven_zip()[:6],
+            "header cut off by one byte": seven_zip()[:-1],
             "wrong signature": patch(seven_zip(), 5, b"\x1d"),
             "signature not at the start": b"\x00" + seven_zip(),
         },

@@ -11,10 +11,13 @@ private rule PDF_Structure
     strings:
         $header = "%PDF-"
         $eof_marker = "%%EOF"
-        $startxref = /startxref\s+[0-9]+\s*%%EOF/       // Pointer to the last cross-reference section
-        $xref = /[\r\n]xref\s+[0-9]+\s+[0-9]+/         // Table marker on its own line, then a subsection
-        $trailer = /trailer\s*<</
-        // PDF 1.5+ cross-reference stream; a comment may stand where white space may
+        // A comment may stand where white space may
+        // Pointer to the last cross-reference section
+        $startxref = /startxref(\s|%[^\r\n]*[\r\n])+[0-9]+\s*%%EOF/
+        // Table marker at the start of a line, then a subsection
+        $xref = /[\r\n]xref(\s|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+/
+        $trailer = /trailer(\s|%[^\r\n]*[\r\n])*<</
+        // PDF 1.5+ cross-reference stream
         $xref_stream = /\/Type(\s|%[^\r\n]*[\r\n])*\/XRef\b/
 
     condition:
