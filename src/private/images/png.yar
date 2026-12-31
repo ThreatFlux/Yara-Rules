@@ -9,9 +9,10 @@ private rule PNG_Structure
         file_type = "PNG"
 
     strings:
-        // "IDAT" between a length and the first byte of the compressed data, which names the
-        // method (8) and the size of the window
-        $idat = { ?? ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
+        // "IDAT" between a length below 256 MB, which starts with a byte that text cannot
+        // contain, and the first byte of the compressed data, which names the method (8) and
+        // the size of the window
+        $idat = { 0? ?? ?? ?? 49 44 41 54 (08 | 18 | 28 | 38 | 48 | 58 | 68 | 78) }
 
     condition:
         // Signature validation
@@ -97,21 +98,21 @@ private rule PNG_Structure
                     a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
                     uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
                 ) : (
-                    for any c in (
-                        b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
-                        uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b)))
-                    ) : (
-                        for any i in (1..1000) : (
-                            @idat[i] >= c and
-                            uint32be(@idat[i]) > 0 and
-                            @idat[i] + 24 + uint32be(@idat[i]) +
-                                uint32be(@idat[i] + 12 + uint32be(@idat[i])) <= filesize and
+                    // Binary data can match $idat many times, before the image data or after
+                    // it, so this looks at the first and the last 1,000 places
+                    for any i in (1..1000) : (
+                        for any c in (@idat[i], @idat[#idat + 1 - i]) : (
+                            // Behind the ninth chunk
+                            c >= b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
+                                uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) and
+                            uint32be(c) > 0 and
+                            c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c)) <= filesize and
                             (
-                                uint32be(@idat[i] + 16 + uint32be(@idat[i])) == 0x49444154 or
-                                uint32be(@idat[i] + 16 + uint32be(@idat[i])) == 0x49454E44 or
+                                uint32be(c + 16 + uint32be(c)) == 0x49444154 or
+                                uint32be(c + 16 + uint32be(c)) == 0x49454E44 or
                                 (
-                                    uint8(@idat[i] + 16 + uint32be(@idat[i])) >= 0x61 and
-                                    uint8(@idat[i] + 16 + uint32be(@idat[i])) <= 0x7A
+                                    uint8(c + 16 + uint32be(c)) >= 0x61 and
+                                    uint8(c + 16 + uint32be(c)) <= 0x7A
                                 )
                             )
                         )

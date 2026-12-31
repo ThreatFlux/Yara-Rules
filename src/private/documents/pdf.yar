@@ -21,7 +21,7 @@ private rule PDF_Structure
         // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
         // is in a string, which is in round brackets.
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
-        // The end of a dictionary with the start of its data, and what ends the data and the object
+        // The end of a dictionary with the start of its data, and the ends of data and object
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
         $endstream = "endstream"
         $endobj = "endobj"
@@ -42,14 +42,19 @@ private rule PDF_Structure
         // Required PDF elements
         (
             ($xref and $trailer) or   // Cross-reference table with its trailer,
-            // or the stream that replaces both. Its data has to start before the object ends,
-            // at most 16 KB after its type. An object with data goes on for more than 16 bytes
-            // after that start, so steps of 16 bytes find a place between both.
+            // or the stream that replaces both. Its data has to start and end in the object.
+            // The last cross-reference stream is near the end of the file, so its object is
+            // one of the last 1,000, and the first one that ends behind the type.
             for any x in (@xref_stream[#xref_stream]) : (
-                $endstream in (x..filesize) and
-                for any i in (1..1024) : (
-                    $data in (x..x + 16 * i) and
-                    not $endobj in (x..x + 16 * i)
+                for any i in (0..1000) : (
+                    for any end in (@endobj[#endobj - i]) : (
+                        end > x and
+                        not $endobj in (x..end - 1) and
+                        for any j in (0..1000) : (
+                            @data[#data - j] > x and
+                            $endstream in (@data[#data - j]..end)
+                        )
+                    )
                 )
             )
         ) and

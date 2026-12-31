@@ -114,6 +114,17 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True):
     return data + png_chunk(b"IEND", b"")
 
 
+def png_with_decoys(decoys, place):
+    """Build an image behind nine or more chunks, with another chunk at one of three places."""
+    titles = png_chunk(b"tEXt", b"Title\x00x") * 9
+    if place == "before":
+        return png(extra=decoys + titles)
+    if place == "between the image and":
+        return png(extra=titles + decoys)
+    end = png_chunk(b"IEND", b"")
+    return png(extra=titles)[: -len(end)] + decoys + end
+
+
 def ico(kind=1, size=1, count=1):
     """An icon (kind 1) or cursor (kind 2); a size byte of 0 means 256."""
     image = png(size=size)
@@ -232,6 +243,10 @@ CASES = [
                 ).replace(b"/Type /XRef", b"/Type /XRef /X (" + b"x" * count + b")")
                 for count in range(16)
             },
+            "xref stream, before 500 other streams": pdf(version=b"1.7", xref_stream=True).replace(
+                b"startxref",
+                b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\n" * 500 + b"startxref",
+            ),
             "updated, two tables and pointers": updated_pdf(),
         },
         {
@@ -282,6 +297,19 @@ CASES = [
             "xref stream without an end": pdf(version=b"1.7", xref_stream=True).replace(
                 b"endstream\n", b""
             ),
+            **{
+                f"xref stream without an end, {name}": pdf(version=b"1.7", xref_stream=True)
+                .replace(b"endstream\n", b"")
+                .replace(b"4 0 obj\n<<", b"4 0 obj\n<<" + comment)
+                .replace(
+                    b"startxref",
+                    b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\nstartxref",
+                )
+                for name, comment in [
+                    ("before another stream", b""),
+                    ("with the word in a comment", b"\n/Type /XRef % endstream\n"),
+                ]
+            },
             "updated, only the old pointer": cut(updated_pdf(), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
             "version is not a number": pdf(version=b"a.4"),
@@ -399,10 +427,15 @@ CASES = [
                 )
                 for count in (8, 9)
             },
-            "text with 2,000 times IDAT after nine chunks, then an image": png(
-                extra=png_chunk(b"tEXt", b"Title\x00x") * 9
-                + png_chunk(b"tEXt", b"Comment\x00" + b"IDAT" * 2000)
-            ),
+            **{
+                f"2,000 times {word} {place} nine chunks": png_with_decoys(decoys, place)
+                for word, decoys in [
+                    ("IDAT in a text", png_chunk(b"tEXt", b"Comment\x00" + b"IDAT" * 2000)),
+                    ("IDATx in a text", png_chunk(b"tEXt", b"Comment\x00" + b"IDATx" * 2000)),
+                    ("IDATx in binary data", png_chunk(b"prVt", b"\x00\x00\x00\x01IDATx" * 2000)),
+                ]
+                for place in ("before", "between the image and", "behind the image and")
+            },
             "text after the image": png()[:-12] + png_chunk(b"tEXt", b"Title\x00x") + png()[-12:],
         },
         {
