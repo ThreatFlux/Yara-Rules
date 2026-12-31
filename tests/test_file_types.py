@@ -54,6 +54,15 @@ def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False)
     return data + b"startxref\n%d\n%%%%EOF\n" % start
 
 
+def updated_pdf():
+    """A PDF with an appended update: a second table that links back to the first."""
+    data = pdf()
+    return data + (
+        b"xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 4 /Root 1 0 R /Prev %d >>\n"
+        b"startxref\n%d\n%%%%EOF\n" % (data.index(b"xref\n"), len(data))
+    )
+
+
 def tar(tar_format):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tar_format) as archive:
@@ -134,7 +143,10 @@ CASES = [
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
             "CR line ends": pdf().replace(b"\n", b"\r"),
             "xref stream, CR line ends": pdf(xref_stream=True).replace(b"\n", b"\r"),
-            "updated, two tables and pointers": pdf() + cut(pdf(), b"%PDF", b"xref\n"),
+            "xref stream, comment in the type": pdf(xref_stream=True).replace(
+                b"/Type /XRef", b"/Type % stream\n/XRef"
+            ),
+            "updated, two tables and pointers": updated_pdf(),
         },
         {
             "no cross-reference table": cut(pdf(), b"\nxref\n", b"\ntrailer"),
@@ -144,8 +156,7 @@ CASES = [
             "no trailer": cut(pdf(), b"trailer", b"startxref"),
             "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
             "xref stream, no final pointer": cut(pdf(xref_stream=True), b"startxref", b"%%EOF"),
-            "updated, only the old pointer": pdf()
-            + cut(cut(pdf(), b"%PDF", b"xref\n"), b"startxref", b"%%EOF"),
+            "updated, only the old pointer": cut(updated_pdf(), b"startxref", b"%%EOF"),
             "no decimal point in the version": pdf(version=b"1x4"),
             "version is not a number": pdf(version=b"a.4"),
             "header not at the start": b"\n" + pdf(),

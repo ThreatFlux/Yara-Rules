@@ -14,7 +14,8 @@ private rule PDF_Structure
         $startxref = /startxref\s+[0-9]+\s*%%EOF/       // Pointer to the last cross-reference section
         $xref = /[\r\n]xref\s+[0-9]+\s+[0-9]+/         // Table marker on its own line, then a subsection
         $trailer = /trailer\s*<</
-        $xref_stream = /\/Type\s*\/XRef\b/            // PDF 1.5+ cross-reference stream
+        // PDF 1.5+ cross-reference stream; a comment may stand where white space may
+        $xref_stream = /\/Type(\s|%[^\r\n]*[\r\n])*\/XRef\b/
 
     condition:
         // Header validation
