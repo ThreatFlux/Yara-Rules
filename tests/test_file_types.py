@@ -563,7 +563,7 @@ CASES = [
             },
             "truecolour with a palette": png(palette=bytes(6)),
             **{
-                f"palette behind {count} text chunks and the word PLTE in {name}": indexed_png(
+                f"palette behind {count} text chunks and PLTE in {name}, {after} more": indexed_png(
                     TITLE * count + data + png_chunk(b"PLTE", bytes(3)) + TITLE * after
                 )
                 for name, data in FALSE_PALETTES.items()
