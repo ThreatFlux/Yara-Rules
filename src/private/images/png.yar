@@ -9,7 +9,8 @@ private rule PNG_Structure
         file_type = "PNG"
 
     strings:
-        $idat = "IDAT"
+        // "IDAT" behind the four bytes of a length below 64 MB, which text does not have
+        $idat = { (00 | 01 | 02 | 03) ?? ?? ?? 49 44 41 54 }
 
     condition:
         // Signature validation
@@ -83,12 +84,33 @@ private rule PNG_Structure
             ) or
 
             // Few files have more chunks before the image data. YARA cannot nest more loops,
-            // so behind the ninth chunk the letters are enough.
-            for any a in (57 + uint32be(33) + uint32be(45 + uint32be(33))) : (
-                for any b in (a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))) : (
-                    for any c in (b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) : (
-                        for any d in (c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c))) : (
-                            $idat in (d + 16 + uint32be(d)..filesize-20)
+            // so behind the ninth chunk any chunk counts that has data and is followed by
+            // another whole one: IDAT, IEND, or an optional one with a lowercase letter.
+            for any a in (
+                69 + uint32be(33) + uint32be(45 + uint32be(33)) +
+                uint32be(57 + uint32be(33) + uint32be(45 + uint32be(33)))
+            ) : (
+                for any b in (
+                    a + 36 + uint32be(a) + uint32be(a + 12 + uint32be(a)) +
+                    uint32be(a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a)))
+                ) : (
+                    for any c in (
+                        b + 36 + uint32be(b) + uint32be(b + 12 + uint32be(b)) +
+                        uint32be(b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b)))
+                    ) : (
+                        for any i in (1..1000) : (
+                            @idat[i] >= c and
+                            uint32be(@idat[i]) > 0 and
+                            @idat[i] + 24 + uint32be(@idat[i]) +
+                                uint32be(@idat[i] + 12 + uint32be(@idat[i])) <= filesize and
+                            (
+                                uint32be(@idat[i] + 16 + uint32be(@idat[i])) == 0x49444154 or
+                                uint32be(@idat[i] + 16 + uint32be(@idat[i])) == 0x49454E44 or
+                                (
+                                    uint8(@idat[i] + 16 + uint32be(@idat[i])) >= 0x61 and
+                                    uint8(@idat[i] + 16 + uint32be(@idat[i])) <= 0x7A
+                                )
+                            )
                         )
                     )
                 )

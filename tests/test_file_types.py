@@ -149,18 +149,18 @@ EMPTY_GZIP = gzip.compress(b"", mtime=0)
 FILLER = bytes([0x20]) * 64
 
 
-def gzip_fields(flags, stream=EMPTY_GZIP[10:-8]):
-    """An empty gzip file with the optional header fields that flags asks for."""
+def gzip_fields(flags, content=EMPTY_GZIP[10:], name=b"a", comment=b"a comment"):
+    """A gzip file with the optional header fields that flags asks for."""
     data = EMPTY_GZIP[:3] + bytes([flags]) + bytes(5) + b"\x03"
     if flags & 4:
         data += struct.pack("<H", 6) + b"AB\x02\x00\x00\x00"
     if flags & 8:
-        data += b"a\x00"
+        data += name + b"\x00"
     if flags & 16:
-        data += b"a comment\x00"
+        data += comment + b"\x00"
     if flags & 2:
         data += struct.pack("<H", zlib.crc32(data) & 0xFFFF)
-    return data + stream + EMPTY_GZIP[-8:]
+    return data + content
 
 
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
@@ -201,6 +201,9 @@ CASES = [
             "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
             ),
+            "xref stream, another name right after the type": pdf(
+                version=b"1.7", xref_stream=True
+            ).replace(b"/Type /XRef /Size", b"/Type/XRef/Size"),
             "xref stream, percent signs in the strings before the type": pdf(
                 version=b"1.7", xref_stream=True
             ).replace(b"<< /Type /XRef", b"<< /ID [(100% \\) (a)) (%b\n%c)] /Type /XRef"),
@@ -227,6 +230,9 @@ CASES = [
             "xref stream type only in a comment": pdf(version=b"1.7", xref_stream=True).replace(
                 b"<< /Type /XRef", b"<< % /Type /XRef\n"
             ),
+            "another type that starts like that of an xref stream": pdf(
+                version=b"1.7", xref_stream=True
+            ).replace(b"/Type /XRef", b"/ID [(50%)] /Type /XRef-Old"),
             "xref stream type in a comment with a bracket": pdf(
                 version=b"1.7", xref_stream=True
             ).replace(b"<< /Type /XRef", b"<< /ID [(a) (b)] % (old) /Type /XRef\n"),
@@ -380,6 +386,13 @@ CASES = [
                 )
                 for count in range(1, 8)
             },
+            **{
+                f"only {count} text chunks with the word IDAT": png(
+                    image=False,
+                    extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks") * count,
+                )
+                for count in range(2, 16)
+            },
             "empty IDAT chunk": png(image=False, extra=png_chunk(b"IDAT", b"")),
             "IDAT chunk longer than the file": patch(png(), 33, b"\x00\x00\x10\x00"),
             "no IEND chunk": png()[:-12],
@@ -393,7 +406,11 @@ CASES = [
             "Unix": patch(GZIP, 9, b"\x03"),
             "empty, unknown OS": patch(EMPTY_GZIP, 9, b"\xff"),
             "empty, Unix": patch(EMPTY_GZIP, 9, b"\x03"),
-            "with a file name": gzip_fields(8, GZIP[10:-8]),
+            "with a file name": gzip_fields(8, GZIP[10:]),
+            "comment of 1,024 bytes": gzip_fields(16, comment=b"c" * 1024),
+            "name and comment of 100,000 bytes": gzip_fields(
+                24, name=b"n" * 100000, comment=b"c" * 100000
+            ),
             **{f"empty, flags {flags}": gzip_fields(flags) for flags in range(32)},
         },
         {
@@ -404,10 +421,13 @@ CASES = [
             ),
             "undefined OS": patch(GZIP, 9, b"\x64"),
             **{
-                f"no compressed stream, flags {flags}": gzip_fields(flags, b"")
+                f"no compressed stream, flags {flags}": gzip_fields(flags, EMPTY_GZIP[-8:])
                 for flags in range(32)
             },
-            "file name without an end": gzip_fields(8).replace(b"a\x00", b"a" * 40)[:40],
+            "file name without an end": gzip_fields(8, b"", name=b"a" * 5000)[:-1],
+            "long comment, no compressed stream": gzip_fields(
+                16, EMPTY_GZIP[-8:], comment=b"c" * 5000
+            ),
             "header and trailer without a compressed stream": patch(
                 EMPTY_GZIP[:10] + EMPTY_GZIP[-8:], 9, b"\x03"
             ),

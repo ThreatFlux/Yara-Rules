@@ -24,17 +24,20 @@ private rule GZIP_Structure
                 (uint8(3) & 0x18) == 0 and
                 filesize >= start + (uint8(3) & 2) + 10
             ) or
-            for any first in (start..start+1023) : (
+            // A search for the end of a field stops at the first NUL byte in a valid file
+            for any first in (start..filesize-11) : (
                 uint8(first) == 0 and     // End of the name, or of a comment without a name
                 (
                     (
                         ((uint8(3) & 0x18) == 8 or (uint8(3) & 0x18) == 16) and
                         filesize >= first + 1 + (uint8(3) & 2) + 10
                     ) or
-                    for any second in (first+1..first+1024) : (
-                        uint8(second) == 0 and     // End of the comment
+                    (
                         (uint8(3) & 0x18) == 0x18 and
-                        filesize >= second + 1 + (uint8(3) & 2) + 10
+                        for any second in (first+1..filesize-11) : (
+                            uint8(second) == 0 and     // End of the comment
+                            filesize >= second + 1 + (uint8(3) & 2) + 10
+                        )
                     )
                 )
             )
