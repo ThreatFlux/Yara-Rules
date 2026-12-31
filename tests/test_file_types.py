@@ -285,11 +285,19 @@ CASES = [
                             ("a header", b"%PDF-1.4"),
                             ("the end of a dictionary", b"<< /A 1 >> endobj"),
                             ("the end of a stream", b"stream endstream endobj"),
+                            ("the end of a stream after a letter", b"xendstream endobj"),
+                            ("that and a comment", b"xendstream endobj % 5 0 obj\n%\n% x"),
+                            ("that and another object", b"xendstream endobj 5 0 obj"),
                             ("a whole dictionary", b"/Type /XRef >> endobj"),
                         ]
                     ),
                     ("spaces before endstream", b"endstream\n", b"  endstream\n"),
                     ("endstream behind the data", b"\nendstream\n", b"endstream\n"),
+                    (
+                        "endstream behind the data, comment before the pointer",
+                        b"\nendstream\nendobj\n",
+                        b"endstream\nendobj % end\n%\n\x00",
+                    ),
                     *(
                         (
                             f"{text} in a string",
@@ -300,6 +308,7 @@ CASES = [
                             "endobj",
                             ">> endobj",
                             "endstream endobj",
+                            "xendstream endobj",
                             "/Type /XRef >> endobj",
                         )
                     ),
@@ -358,6 +367,9 @@ CASES = [
             "xref stream without an end": pdf(version=b"1.7", xref_stream=True).replace(
                 b"endstream\n", b""
             ),
+            "xref stream whose data ends only in a comment": pdf(version=b"1.7", xref_stream=True)
+            .replace(b"endstream\n", b"")
+            .replace(b"/XRef /Size", b"/XRef % xendstream endobj\n/Size"),
             "xref dictionary on one line, before another stream": cut(
                 pdf(version=b"1.7", xref_stream=True), b"\nstream\nx", b"endobj\nstartxref"
             ).replace(b"startxref", OTHER_STREAM + b"startxref"),
