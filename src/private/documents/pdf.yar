@@ -23,8 +23,12 @@ private rule PDF_Structure
         $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef[\s\x00()<>\[\]{}\/%]/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        // The header, or the end of an object. Behind data, it starts with "endstream".
-        $object_end = /%PDF-|(endstream([\s\x00]|%[^\r\n]*[\r\n])*|([\r\n]|>>)[ \t\x00]*)endobj/
+        // The end of an object with data, not in a comment, where a space comes before it
+        $stream_end = /([^ \t%]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj/
+        // The same, the end of any other object, or the header as the first of all
+        $object_end = /^%PDF-|([^ \t%]|[\r\n][ \t]+)endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj|[\r\n]([^%\r\n]{0,255}>>)?[ \t\x00]*endobj/
+        // An object of that type without data, on one line
+        $no_data = /\/Type\s*\/XRef[^%\r\n]{0,255}>>[ \t\x00]*endobj/
 
     condition:
         // Header validation
@@ -47,9 +51,11 @@ private rule PDF_Structure
             // of the file, so this looks at the last 2,000 ends.
             for any i in (0..2000) : (
                 for any end in (@object_end[#object_end - i]) : (
-                    uint32be(end) == 0x656E6473 and    // "ends"
+                    // "ends" is a shortcut, because the string is slower
+                    (uint32be(end + 1) == 0x656E6473 or $stream_end at end) and
                     $xref_stream in (@object_end[#object_end - i - 1]..end) and
-                    $data in (@object_end[#object_end - i - 1]..end)
+                    $data in (@object_end[#object_end - i - 1]..end) and
+                    not $no_data in (@object_end[#object_end - i - 1]..end)
                 )
             )
         ) and
