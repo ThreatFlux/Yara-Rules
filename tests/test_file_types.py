@@ -275,11 +275,15 @@ CASES = [
                 b">>\nstream\n", b">> % data\n stream\r\n"
             ),
             **{
-                f"xref stream, {count} sections": pdf(version=b"1.7", xref_stream=True).replace(
-                    b"/Type /XRef",
-                    b"/Type /XRef /Index [0 5" + b" 99999 1" * count + b"]",
-                )
-                for count in (10, 40, 50, 60, 100, 500, 1900)
+                f"xref stream, {count} sections {place} the type": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                for count in (0, 1, 10, 40, 50, 60, 100, 500, 1900)
+                for place, entries in [
+                    ("behind", b"/Type /XRef /ID [(a) (b)] %b"),
+                    ("before", b"%b /ID [(a) (b)] /Type /XRef"),
+                    ("on a line before", b"%b /ID [(a) (b)] %% c\n /Type /XRef"),
+                ]
             },
             **{
                 f"xref stream, {count} more bytes in the dictionary": pdf(
@@ -403,6 +407,25 @@ CASES = [
                     ("a string before it", b"(one)\n/Type /XRef /X (\\)) three"),
                     ("a comment behind it", b"one\n/Type /XRef\n% two\n"),
                 ]
+            },
+            **{
+                f"xref stream type only in {name}, {count} sections {place} it": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                for count in (1, 60, 1900)
+                for name, text in [
+                    ("a string", b"/Note (/Type /XRef)"),
+                    ("a comment", b"%% /Type /XRef\n"),
+                    ("a line of a string", b"/Note (one\n/Type /XRef\ntwo)"),
+                ]
+                for place, entries in [("behind", text + b" %b"), ("before", b"%b " + text)]
+            },
+            **{
+                f"xref stream type in a comment with {count} sections": pdf(
+                    version=b"1.7", xref_stream=True
+                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                for count in (0, 1, 10, 40, 50, 60, 100, 500, 1900)
+                for entries in [b"%% %b /Type /XRef\n", b"/X 1 %% /Type /XRef %b\n"]
             },
             "another type that starts like that of an xref stream": pdf(
                 version=b"1.7", xref_stream=True
