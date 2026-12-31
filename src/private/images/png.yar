@@ -49,22 +49,48 @@ private rule PNG_Structure
         uint8(28) <= 1 and
 
         // At least one image data chunk, not just the letters IDAT in another chunk.
-        // Looking at the first 100 keeps the scan of a file full of these letters fast.
-        for any i in (1..100) : (
-            // Either the first chunk after IHDR or behind it
-            (@idat[i] == 37 or @idat[i] >= 49 + uint32be(33)) and
+        // The first chunk after IHDR starts at byte 33, and the next one 12 bytes plus its
+        // length later. Every loop stays at a chunk or moves on by one or two, so that the
+        // innermost one gets to the start of each of the first nine chunks.
+        (
+            for any a in (
+                33,
+                45 + uint32be(33),
+                57 + uint32be(33) + uint32be(45 + uint32be(33))
+            ) : (
+                for any b in (
+                    a,
+                    a + 12 + uint32be(a),
+                    a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))
+                ) : (
+                    for any c in (
+                        b,
+                        b + 12 + uint32be(b),
+                        b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))
+                    ) : (
+                        for any d in (
+                            c,
+                            c + 12 + uint32be(c),
+                            c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c))
+                        ) : (
+                            // "IDAT", with data that ends before the IEND chunk
+                            uint32be(d + 4) == 0x49444154 and
+                            uint32be(d) > 0 and
+                            uint32be(d) <= filesize - 24 - d
+                        )
+                    )
+                )
+            ) or
 
-            // It has data and ends before the IEND chunk
-            uint32be(@idat[i]-4) > 0 and
-            uint32be(@idat[i]-4) <= filesize - 20 - @idat[i] and
-
-            // Another IDAT, IEND or an ancillary chunk, with a lowercase letter, follows
-            (
-                uint32be(@idat[i] + uint32be(@idat[i]-4) + 12) == 0x49444154 or
-                uint32be(@idat[i] + uint32be(@idat[i]-4) + 12) == 0x49454E44 or
-                (
-                    uint8(@idat[i] + uint32be(@idat[i]-4) + 12) >= 0x61 and
-                    uint8(@idat[i] + uint32be(@idat[i]-4) + 12) <= 0x7A
+            // Few files have more chunks before the image data. YARA cannot nest more loops,
+            // so behind the ninth chunk the letters are enough.
+            for any a in (57 + uint32be(33) + uint32be(45 + uint32be(33))) : (
+                for any b in (a + 24 + uint32be(a) + uint32be(a + 12 + uint32be(a))) : (
+                    for any c in (b + 24 + uint32be(b) + uint32be(b + 12 + uint32be(b))) : (
+                        for any d in (c + 24 + uint32be(c) + uint32be(c + 12 + uint32be(c))) : (
+                            $idat in (d + 16 + uint32be(d)..filesize-20)
+                        )
+                    )
                 )
             )
         ) and

@@ -117,10 +117,12 @@ def png(depth=8, colour=2, filter_method=0, size=1, extra=b"", image=True):
 def ico(kind=1, size=1, count=1):
     """An icon (kind 1) or cursor (kind 2); a size byte of 0 means 256."""
     image = png(size=size)
+    # One plane with 32 bits per pixel, or the hotspot of a cursor
+    details = (1, 32) if kind == 1 else (0, 0)
     data = struct.pack("<HHH", 0, kind, count)
     for _ in range(count):
         data += struct.pack(
-            "<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(image), 6 + 16 * count
+            "<BBBBHHII", size % 256, size % 256, 0, 0, *details, len(image), 6 + 16 * count
         )
     return data + image
 
@@ -242,6 +244,9 @@ CASES = [
         },
         {
             "no magic": patch(tar(tarfile.USTAR_FORMAT), 257, bytes(8)),
+            "damaged byte after ustar": patch(tar(tarfile.USTAR_FORMAT), 262, b"x"),
+            "damaged byte after ustar, GNU": patch(tar(tarfile.GNU_FORMAT), 262, b"x"),
+            "GNU version after a POSIX magic": patch(tar(tarfile.USTAR_FORMAT), 263, b" \x00"),
             "unknown version": patch(tar(tarfile.USTAR_FORMAT), 263, b"99"),
             "zero blocks": bytes(1024),
         },
@@ -302,13 +307,22 @@ CASES = [
         "private/images/png.yar",
         "PNG_Structure",
         {
-            f"depth {depth}, colour type {colour}": png(depth, colour)
-            for depth, colour in PNG_FORMATS
-        }
-        | {
+            **{
+                f"depth {depth}, colour type {colour}": png(depth, colour)
+                for depth, colour in PNG_FORMATS
+            },
             "text with the word IDAT, then an image": png(
                 extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks")
             ),
+            "text with 1,000 times IDAT, then an image": png(
+                extra=png_chunk(b"tEXt", b"Comment\x00" + b"IDAT" * 1000)
+            ),
+            **{
+                f"{count} text chunks before the image data": png(
+                    extra=png_chunk(b"tEXt", b"Comment\x00about IDAT chunks") * count
+                )
+                for count in (2, 3, 4, 5, 6, 7, 8, 9, 20)
+            },
             "an empty IDAT chunk before the image data": png(extra=png_chunk(b"IDAT", b"")),
             "text after the image": png()[:-12] + png_chunk(b"tEXt", b"Title\x00x") + png()[-12:],
         },
@@ -337,6 +351,13 @@ CASES = [
             "only a private chunk with an image in it": png(
                 image=False, extra=png_chunk(b"prVt", png())
             ),
+            **{
+                f"private chunk with an image in it, after {count} text chunks": png(
+                    image=False,
+                    extra=png_chunk(b"tEXt", b"Title\x00x") * count + png_chunk(b"prVt", png()),
+                )
+                for count in range(1, 8)
+            },
             "empty IDAT chunk": png(image=False, extra=png_chunk(b"IDAT", b"")),
             "IDAT chunk longer than the file": patch(png(), 33, b"\x00\x00\x10\x00"),
             "no IEND chunk": png()[:-12],
