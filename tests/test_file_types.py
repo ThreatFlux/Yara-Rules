@@ -147,6 +147,22 @@ def cut(data, start, end):
 GZIP = gzip.compress(b"hello", mtime=0)
 EMPTY_GZIP = gzip.compress(b"", mtime=0)
 FILLER = bytes([0x20]) * 64
+
+
+def gzip_fields(flags, stream=EMPTY_GZIP[10:-8]):
+    """An empty gzip file with the optional header fields that flags asks for."""
+    data = EMPTY_GZIP[:3] + bytes([flags]) + bytes(5) + b"\x03"
+    if flags & 4:
+        data += struct.pack("<H", 6) + b"AB\x02\x00\x00\x00"
+    if flags & 8:
+        data += b"a\x00"
+    if flags & 16:
+        data += b"a comment\x00"
+    if flags & 2:
+        data += struct.pack("<H", zlib.crc32(data) & 0xFFFF)
+    return data + stream + EMPTY_GZIP[-8:]
+
+
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
 
 # rule file, rule name, samples that must match, samples that must not match
@@ -185,6 +201,9 @@ CASES = [
             "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
             ),
+            "xref stream, percent signs in the strings before the type": pdf(
+                version=b"1.7", xref_stream=True
+            ).replace(b"<< /Type /XRef", b"<< /ID [(100% \\) (a)) (%b\n%c)] /Type /XRef"),
             "updated, two tables and pointers": updated_pdf(),
         },
         {
@@ -208,6 +227,9 @@ CASES = [
             "xref stream type only in a comment": pdf(version=b"1.7", xref_stream=True).replace(
                 b"<< /Type /XRef", b"<< % /Type /XRef\n"
             ),
+            "xref stream type in a comment with a bracket": pdf(
+                version=b"1.7", xref_stream=True
+            ).replace(b"<< /Type /XRef", b"<< /ID [(a) (b)] % (old) /Type /XRef\n"),
             "no trailer": cut(pdf(), b"trailer", b"startxref"),
             "trailer dictionary only in a comment": pdf().replace(b"trailer\n<<", b"trailer\n%<<"),
             "table, no final pointer": cut(pdf(), b"startxref", b"%%EOF"),
@@ -371,6 +393,8 @@ CASES = [
             "Unix": patch(GZIP, 9, b"\x03"),
             "empty, unknown OS": patch(EMPTY_GZIP, 9, b"\xff"),
             "empty, Unix": patch(EMPTY_GZIP, 9, b"\x03"),
+            "with a file name": gzip_fields(8, GZIP[10:-8]),
+            **{f"empty, flags {flags}": gzip_fields(flags) for flags in range(32)},
         },
         {
             "not gzip, byte 9 is 255": patch(FILLER, 9, b"\xff"),
@@ -379,6 +403,11 @@ CASES = [
                 patch(EMPTY_GZIP, 9, b"\xff"), 3, b"\x80"
             ),
             "undefined OS": patch(GZIP, 9, b"\x64"),
+            **{
+                f"no compressed stream, flags {flags}": gzip_fields(flags, b"")
+                for flags in range(32)
+            },
+            "file name without an end": gzip_fields(8).replace(b"a\x00", b"a" * 40)[:40],
             "header and trailer without a compressed stream": patch(
                 EMPTY_GZIP[:10] + EMPTY_GZIP[-8:], 9, b"\x03"
             ),

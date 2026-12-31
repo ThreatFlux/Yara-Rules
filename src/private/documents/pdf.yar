@@ -18,8 +18,9 @@ private rule PDF_Structure
         // Table marker, then a subsection with at least one entry
         $xref = /[\r\n][\s\x00]*xref([\s\x00]|%[^\r\n]*[\r\n])+[0-9]+\s+[0-9]+([\s\x00]|%[^\r\n]*[\r\n])+[0-9]{10}\s+[0-9]{5}\s+[nf]/
         $trailer = /[\r\n][\s\x00]*trailer([\s\x00]|%[^\r\n]*[\r\n])*<</
-        // PDF 1.5+ cross-reference stream
-        $xref_stream = /[\r\n][^%\r\n]*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef\b/
+        // PDF 1.5+ cross-reference stream. A % before the type starts a comment, unless it
+        // is in a string, which is in round brackets.
+        $xref_stream = /[\r\n]([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*\/Type([\s\x00]|%[^\r\n]*[\r\n])*\/XRef\b/
 
     condition:
         // Header validation

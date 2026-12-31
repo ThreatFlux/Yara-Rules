@@ -16,8 +16,29 @@ private rule GZIP_Structure
         // Valid flags check (bits 0-7)
         uint8(3) & 0xE0 == 0 and       // Reserved flags must be zero
 
-        // Must have valid footer
-        filesize >= 20 and             // Header(10) + end block of an empty stream(2) + footer(8)
+        // Must have room for an empty stream(2) and the footer(8) after the header(10) and
+        // its optional fields: extra data (flag 4) with its length, name (8), comment (16)
+        // and checksum (2). Name and comment end with a NUL byte.
+        for any start in (10 + ((uint8(3) & 4) \ 4) * (2 + uint16(10))) : (
+            (
+                (uint8(3) & 0x18) == 0 and
+                filesize >= start + (uint8(3) & 2) + 10
+            ) or
+            for any first in (start..start+1023) : (
+                uint8(first) == 0 and     // End of the name, or of a comment without a name
+                (
+                    (
+                        ((uint8(3) & 0x18) == 8 or (uint8(3) & 0x18) == 16) and
+                        filesize >= first + 1 + (uint8(3) & 2) + 10
+                    ) or
+                    for any second in (first+1..first+1024) : (
+                        uint8(second) == 0 and     // End of the comment
+                        (uint8(3) & 0x18) == 0x18 and
+                        filesize >= second + 1 + (uint8(3) & 2) + 10
+                    )
+                )
+            )
+        ) and
 
         // OS type must be valid (0-13 or 255)
         (uint8(9) <= 13 or uint8(9) == 255)
