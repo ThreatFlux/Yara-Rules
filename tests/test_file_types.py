@@ -256,6 +256,9 @@ CASES = [
             "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True).replace(
                 b"\n", b"\r"
             ),
+            "xref stream, CRLF line ends": pdf(version=b"1.7", xref_stream=True).replace(
+                b"\n", b"\r\n"
+            ),
             "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
             ),
@@ -513,6 +516,20 @@ CASES = [
             "xref stream data only in a comment": cut(
                 pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
             ).replace(b"endobj\nstartxref", b"% stream\n% endstream\nendobj\nstartxref"),
+            **{
+                f"xref stream without data, {name}": cut(
+                    pdf(version=b"1.7", xref_stream=True), start, b"\nendstream"
+                )
+                .replace(b"/Root 1 0 R", b"/Root 1 0 R" + key)
+                .replace(b"\n", line_end)
+                for name, start, key, line_end in [
+                    ("one LF between the markers", b"\nx\x9c", b"", b"\n"),
+                    ("two LFs between the markers", b"x\x9c", b"", b"\n"),
+                    ("one CRLF between the markers", b"\nx\x9c", b"", b"\r\n"),
+                    ("two CRLFs between the markers", b"x\x9c", b"", b"\r\n"),
+                    ("markers in a string", b"x\x9c", b" /ID [(>>\nstream\nx)]", b"\n"),
+                ]
+            },
             "xref stream without an end": pdf(version=b"1.7", xref_stream=True).replace(
                 b"endstream\n", b""
             ),
