@@ -213,6 +213,9 @@ private rule PNG_Structure
                 )
             ) and
             for any i in (1..1000) : (
+                // Each palette is compared with each start of image data, so if there are many
+                // of those, this looks at the first and the last 10 palettes only
+                (i <= 10 or #idat_header <= 100) and
                 for any c in (@palette[i], @palette[#palette + 1 - i]) : (
                     uint32be(c) > 0 and uint32be(c) % 3 == 0 and
                     uint32be(c) <= 3 * (1 << uint8(24)) and
@@ -326,6 +329,19 @@ private rule PNG_Structure
                                         d + 40 + uint32be(d) + uint32be(d + 12 + uint32be(d)) +
                                         uint32be(d + 24 + uint32be(d) + uint32be(d + 12 + uint32be(d)))
                                     ) & 0xC0C0C0C0 == 0x40404040
+                                )
+                            ) and
+                            // A chunk that starts up to 4 KB before it, has it in its data and ends
+                            // before the palette shows that it is not a chunk of the file. Names
+                            // have four letters, the third one in upper case.
+                            not (
+                                for any n in (8..4096) : (
+                                    uint32be(@idat_header[k] - n) >= n and
+                                    @idat_header[k] - n + 12 + uint32be(@idat_header[k] - n) <= c and
+                                    uint32be(@idat_header[k] - n + 4) & 0xC0C0E0C0 == 0x40404040 and
+                                    uint32be(
+                                        @idat_header[k] - n + 16 + uint32be(@idat_header[k] - n)
+                                    ) & 0xC0C0E0C0 == 0x40404040
                                 )
                             ) and
                             (

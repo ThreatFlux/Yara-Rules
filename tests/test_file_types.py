@@ -26,11 +26,19 @@ YARA = shlex.split(os.environ.get("YARA", "")) or ["yara"]
 
 
 def pdf(
-    actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False, eol=b"\n", before=b""
+    actions=b"",
+    version=b"1.4",
+    xref_stream=False,
+    padding=0,
+    hybrid=False,
+    eol=b"\n",
+    before=b"",
+    sections=0,
 ):
     """A one-page PDF, with a cross-reference table, a stream (PDF 1.5+) or both.
 
-    Each line ends with eol, and the bytes in before stand in front of the stream object.
+    Each line ends with eol, and the bytes in before stand in front of the stream object. The
+    stream has rows for as many more sections, for which it needs the list of xref_index().
     """
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
@@ -49,10 +57,11 @@ def pdf(
         offsets.append(start)
         rows = struct.pack(">BIB", 0, 0, 0)
         rows += b"".join(struct.pack(">BIB", 1, offset, 0) for offset in offsets)
-        rows = zlib.compress(rows)
+        rows = zlib.compress(rows + struct.pack(">BIB", 0, 0, 0) * sections)
+        size = 9997 + 2 * sections if sections else 5
         dictionary = (
-            b"<< /Type /XRef /Size 5 /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length %d >>"
-            % len(rows)
+            b"<< /Type /XRef /Size %d /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length %d >>"
+            % (size, len(rows))
         )
         data += eol.join([b"4 0 obj", dictionary, b"stream", rows, b"endstream", b"endobj", b""])
         xref_stream_key = b"/XRefStm %d " % start
@@ -67,18 +76,40 @@ def pdf(
     return data + eol.join([b"startxref", b"%d" % start, b"%%EOF", b""])
 
 
-def has_right_offsets(data):
-    """Whether the last pointer leads to a table, or to a stream that leads to each object."""
+def xref_index(sections):
+    """The object numbers in the stream of pdf(): 0 to 4, and a free one in each section."""
+    numbers = b"".join(b" %d 1" % (9998 + 2 * number) for number in range(sections))
+    return b"/Index [0 5" + numbers + b"]"
+
+
+def is_consistent(data):
+    """Whether the last pointer leads to a table, or to a stream with the rows that it declares.
+
+    Each of them that has the offset of an object has to lead to it.
+    """
     pointers = re.findall(rb"startxref(?:[\s\x00]|%[^\r\n]*[\r\n])+([0-9]+)", data)
     start = int(pointers[-1])
     if data.startswith(b"xref", start):
         return True
     if not data.startswith(b"4 0 obj", start):
         return False
-    rows = zlib.decompressobj().decompress(data[data.index(b"x\x9c", start) :])
-    offsets = [offset for _, offset, _ in struct.iter_unpack(">BIB", rows)][1:]
-    return all(
-        data.startswith(b"%d 0 obj" % number, offset) for number, offset in enumerate(offsets, 1)
+    end = data.index(b"x\x9c", start)
+    size = int(re.search(rb"/Size ([0-9]+)", data[start:end]).group(1))
+    index = re.search(rb"/Index \[([0-9 ]+)\]", data[start:end])
+    limits = [int(number) for number in index.group(1).split()] if index else [0, size]
+    numbers = [
+        number
+        for first, count in zip(limits[::2], limits[1::2])
+        for number in range(first, first + count)
+    ]
+    rows = zlib.decompressobj().decompress(data[end:])
+    return (
+        len(rows) == 6 * len(numbers)
+        and max(numbers) < size
+        and all(
+            kind == 0 or data.startswith(b"%d 0 obj" % number, offset)
+            for number, (kind, offset, _) in zip(numbers, struct.iter_unpack(">BIB", rows))
+        )
     )
 
 
@@ -159,6 +190,9 @@ FALSE_PALETTES = {
 
 PALETTE = png_chunk(b"PLTE", bytes(3))
 PRIVATE_IMAGE = png_chunk(b"prVt", png(colour=3))
+EMPTY_IMAGE = png_chunk(b"IDAT", b"")
+# The start of image data and more than seven chunks behind it, all in the data of one chunk
+HIDDEN_IMAGE = png_chunk(b"prVt", EMPTY_IMAGE + TITLE * 8)
 
 
 def behind_image(data, chunk):
@@ -307,8 +341,8 @@ CASES = [
             ),
             **{
                 f"xref stream, {count} sections {place} the type": pdf(
-                    version=b"1.7", xref_stream=True
-                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                    version=b"1.7", xref_stream=True, sections=count
+                ).replace(b"/Type /XRef", entries % xref_index(count))
                 for count in (0, 1, 10, 40, 50, 60, 100, 500, 1900)
                 for place, entries in [
                     ("behind", b"/Type /XRef /ID [(a) (b)] %b"),
@@ -318,8 +352,8 @@ CASES = [
             },
             **{
                 f"xref stream with {name}, {count} sections": pdf(
-                    version=b"1.7", xref_stream=True
-                ).replace(b"/Type /XRef", entry + b" /Index [0 5" + b" 99999 1" * count + b"]")
+                    version=b"1.7", xref_stream=True, sections=count
+                ).replace(b"/Type /XRef", entry + b" " + xref_index(count))
                 for count in (0, 60, 1900)
                 for name, entry in [
                     ("another dictionary before the type", b"/A << /Type /B >> /Type /XRef"),
@@ -457,8 +491,8 @@ CASES = [
             },
             **{
                 f"xref stream type only in {name}, {count} sections {place} it": pdf(
-                    version=b"1.7", xref_stream=True
-                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                    version=b"1.7", xref_stream=True, sections=count
+                ).replace(b"/Type /XRef", entries % xref_index(count))
                 for count in (1, 60, 1900)
                 for name, text in [
                     ("a string", b"/Note (/Type /XRef)"),
@@ -469,8 +503,8 @@ CASES = [
             },
             **{
                 f"xref stream type in a comment {place} {count} sections": pdf(
-                    version=b"1.7", xref_stream=True
-                ).replace(b"/Type /XRef", entries % (b"/Index [0 5" + b" 99999 1" * count + b"]"))
+                    version=b"1.7", xref_stream=True, sections=count
+                ).replace(b"/Type /XRef", entries % xref_index(count))
                 for count in (0, 1, 10, 40, 50, 60, 100, 500, 1900)
                 for place, entries in [
                     ("behind", b"%% %b /Type /XRef\n"),
@@ -479,10 +513,10 @@ CASES = [
             },
             **{
                 f"xref stream type and {count} sections in {name}, {place} real ones": pdf(
-                    version=b"1.7", xref_stream=True
+                    version=b"1.7", xref_stream=True, sections=count
                 ).replace(
                     b"/Type /XRef",
-                    entries.replace(b"LIST", b"/Index [0 5" + b" 99999 1" * count + b"]"),
+                    entries.replace(b"LIST", xref_index(count)),
                 )
                 for count in (1, 60, 1900)
                 for name, text in [
@@ -502,8 +536,8 @@ CASES = [
             },
             **{
                 f"xref stream type only in {name}, with {count} sections": pdf(
-                    version=b"1.7", xref_stream=True
-                ).replace(b"/Type /XRef", b"%b /Index [0 5%b]" % (entry, b" 99999 1" * count))
+                    version=b"1.7", xref_stream=True, sections=count
+                ).replace(b"/Type /XRef", b"%b %b" % (entry, xref_index(count)))
                 for count in (0, 60, 1900)
                 for name, entry in [
                     ("another dictionary", b"/Metadata << /Type /XRef >>"),
@@ -720,6 +754,8 @@ CASES = [
                     ("empty image chunk", 0, b""),
                     ("empty image chunk", 1, b""),
                     ("empty image chunk", 5, b""),
+                    ("empty image chunk", 7, b""),
+                    ("empty image chunk", 30, b""),
                     ("image chunk", 1, b"x\x9c"),
                 )
             },
@@ -896,6 +932,17 @@ CASES = [
                 for between in (0, 5, 9)
             },
             **{
+                f"{count} text chunks, {name}, {between} text chunks, then palette": indexed_png(
+                    TITLE * count + chunks + TITLE * between + PALETTE
+                )
+                for count in (7, 20)
+                for between in (0, 9)
+                for name, chunks in [
+                    ("private image chunk, empty IDAT", HIDDEN_IMAGE + EMPTY_IMAGE),
+                    ("empty IDAT, private image chunk", EMPTY_IMAGE + HIDDEN_IMAGE),
+                ]
+            },
+            **{
                 f"{count} text chunks, image, {between} more, palette and {name}": behind_image(
                     indexed_png(TITLE * count), TITLE * between + PALETTE + data
                 )
@@ -1045,9 +1092,9 @@ def main():
                 for name, data in samples.items():
                     if expected and rule == "PDF_Structure":
                         checks += 1
-                        if not has_right_offsets(data):
+                        if not is_consistent(data):
                             failures += 1
-                            print(f"FAIL {rule}: {name} has a wrong offset")
+                            print(f"FAIL {rule}: {name} has wrong offsets or rows")
                     sample.write_bytes(data)
                     checks += 1
                     description = f"{path}, {rule}, sample '{name}'"
