@@ -72,7 +72,7 @@ Before submitting a pull request:
 
 1. Test your rules against known malicious samples they should detect
 2. Test against benign samples to check for false positives
-3. Verify syntax with `make test`, which runs `yarac` (YARA compiler) on every rule file
+3. Verify syntax with `make test`, which runs `yarac` (YARA compiler) on every rule file and checks the file-type rules against generated samples. If you change a file-type rule in `src/private/`, add samples for it to `tests/test_file_types.py`
 4. Document any dependencies (e.g., if your rule requires the `pe` module)
 
 ## Pull Request Process

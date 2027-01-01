@@ -9,13 +9,11 @@ private rule TAR_Structure
         file_type = "TAR"
 
     condition:
-        // Header validation
-        uint16(257) == 0x7573 and           // "us" in "ustar"
-        uint32(257) == 0x74617273 and       // "tar" in "ustar"
-
-        // Version check - must be either POSIX "00" or GNU " \0"
-        (uint16(263) == 0x3030 or           // "00" - POSIX
-         uint16(263) == 0x2000) and         // " \0" - GNU
+        // Header validation. An archive without files, like empty.tar, is only zero
+        // bytes and has no header, so it does not match.
+        uint32be(257) == 0x75737461 and     // "usta" in "ustar"
+        (uint32be(261) == 0x72003030 or     // "r\0" and version "00" - POSIX
+         uint32be(261) == 0x72202000) and   // "r " and version " \0" - GNU
 
         // Basic structure validation
         filesize >= 512 and                 // Minimum size (at least one block)

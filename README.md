@@ -38,14 +38,15 @@ Yara-Rules/
 │       └── virtual_disks/   # VHD, VMDK
 ├── docs/syntax_issues.md    # 50 common YARA mistakes and their fixes
 ├── scripts/                 # Generators for the known-good Linux binary rules
-└── Makefile                 # Syntax check and per-file compilation
+├── tests/                   # File-type rule checks against generated sample files
+└── Makefile                 # Tests and per-file compilation
 ```
 
 Many rule files use a relative `include` to pull in the private rules they need, so keep the directory layout when you copy them elsewhere.
 
 ## How to Use
 
-You need [YARA](https://virustotal.github.io/yara/) 4.x installed (`make check` tells you whether it is).
+You need [YARA](https://virustotal.github.io/yara/) 4.x installed, and Python 3.8 or later to run the file-type tests (`make check` tells you whether both are there).
 
 ```bash
 # Scan a file with one rule file
@@ -68,6 +69,10 @@ make compile
 `make compile` only looks at the rule file itself, so run `make clean` first after you change a rule that others include.
 
 `make test` also scans `/usr/bin` with the known-good `/bin` rules and prints the number of matches.
+
+Before that it runs `make test-file-types`, which needs Python 3.8 or later. It builds sample files and checks that the PDF, tar, TIFF, ICO, 7-Zip, PNG and gzip rules match the valid ones and reject the damaged ones, and that `DETECT_CommandShell_PDF_Execution` can fire.
+
+Two of the samples are PNG files with 64 MiB and 256 MiB of image data; the others are small. The test needs about 900 MiB of memory. Allow at least 260 MiB of space in the folder for temporary files (`TMPDIR`), where it keeps one sample at a time and removes it at the end.
 
 The `bin_binaries.yar` and `usr_bin_binaries.yar` files are generated from the ELF files in `/bin` and `/usr/bin` of one Linux system, so they match that system's package versions. To rebuild them for the machine you are on, run these from the repository root:
 

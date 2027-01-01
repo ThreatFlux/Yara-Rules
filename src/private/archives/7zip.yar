@@ -10,7 +10,7 @@ private rule SevenZ_Structure
 
     condition:
         // Signature Header
-        uint32(0) == 0x37375A37 and      // '7z\xBC'
-        uint32(4) == 0xAFBC271C      // '\xAF\x27\x1C'
-
+        uint32be(0) == 0x377ABCAF and    // '7z\xBC\xAF'
+        uint16be(4) == 0x271C and        // '\x27\x1C'
+        filesize >= 32                   // The whole header; an empty archive has nothing else
 }

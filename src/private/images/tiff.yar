@@ -12,9 +12,9 @@ private rule TIFF_Structure
         // Byte order mark validation
         (
             (uint16(0) == 0x4949 and     // II (little-endian)
-             uint16(2) == 0x2A00) or     // Version (42) in little-endian
+             uint16(2) == 0x002A) or     // Version (42) in little-endian
             (uint16(0) == 0x4D4D and     // MM (big-endian)
-             uint16(2) == 0x002A)        // Version (42) in big-endian
+             uint16be(2) == 0x002A)      // Version (42) in big-endian
         ) and
 
         // IFD (Image File Directory) validation
@@ -34,9 +34,12 @@ private rule TIFF_Structure
         // File must be large enough for basic structure
         filesize >= 8 and
 
-        // Minimum size requirement based on IFD offset
+        // The file must hold the whole directory: its count, 12 bytes for each entry and
+        // the offset of the next directory
         (
-            (uint16(0) == 0x4949 and filesize >= uint32(4) + 2) or
-            (uint16(0) == 0x4D4D and filesize >= uint32be(4) + 2)
+            (uint16(0) == 0x4949 and
+             filesize >= uint32(4) + 2 + 12 * uint16(uint32(4)) + 4) or
+            (uint16(0) == 0x4D4D and
+             filesize >= uint32be(4) + 2 + 12 * uint16be(uint32be(4)) + 4)
         )
 }
