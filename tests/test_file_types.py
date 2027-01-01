@@ -25,6 +25,44 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 YARA = shlex.split(os.environ.get("YARA", "")) or ["yara"]
 
 
+def pdf_object(number, body, eol):
+    return eol.join([b"%d 0 obj" % number, body, b""])
+
+
+def xref_stream_object(offsets, sections, eol, level=-1):
+    """Object 4, a cross-reference stream with a row for each number up to the highest one."""
+    rows = b"".join(
+        struct.pack(">BIB", number in offsets, offsets.get(number, 0), 0)
+        for number in range(max(offsets) + 1)
+    )
+    size = 9997 + 2 * sections if sections else max(offsets) + 1
+    rows = zlib.compress(rows + struct.pack(">BIB", 0, 0, 0) * sections, level)
+    dictionary = (
+        b"<< /Type /XRef /Size %d /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length %d >>"
+        % (size, len(rows))
+    )
+    return pdf_object(4, eol.join([dictionary, b"stream", rows, b"endstream", b"endobj"]), eol)
+
+
+def xref_table(offsets, xref_stream_key, eol):
+    """A cross-reference table with its trailer. Each entry has 20 bytes with its line end."""
+    data = eol.join([b"xref", b"0 %d" % (max(offsets) + 1), b""])
+    for number in range(max(offsets) + 1):
+        entry = b"%010d 00000 n" % offsets[number] if number in offsets else b"0000000000 65535 f"
+        data += entry + eol.rjust(2)
+    trailer = b"<< /Size %d /Root 1 0 R %s>>" % (max(offsets) + 1, xref_stream_key)
+    return data + eol.join([b"trailer", trailer, b""])
+
+
+def page_objects(actions, eol):
+    bodies = [
+        b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
+    ]
+    return [body + eol + b"endobj" for body in bodies]
+
+
 def pdf(
     actions=b"",
     version=b"1.4",
@@ -32,47 +70,43 @@ def pdf(
     padding=0,
     hybrid=False,
     eol=b"\n",
-    before=b"",
+    before=(),
+    after=(),
     sections=0,
+    unlisted=(),
 ):
     """A one-page PDF, with a cross-reference table, a stream (PDF 1.5+) or both.
 
-    Each line ends with eol, and the bytes in before stand in front of the stream object. The
-    stream has rows for as many more sections, for which it needs the list of xref_index().
+    Each line ends with eol. The objects in before and after stand around the stream object, which
+    has the number 4, and take the next numbers. The stream has rows for as many more sections, for which it needs
+    the list of xref_index(). The objects with the unlisted numbers have no row with their offset.
     """
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
-    ]
     data = eol.join([b"%PDF-" + version, b"%" + b"x" * padding, b""])
-    offsets = []
-    for number, body in enumerate(objects, 1):
-        offsets.append(len(data))
-        data += eol.join([b"%d 0 obj" % number, body, b"endobj", b""])
-    data += before
-    start = len(data)
-    xref_stream_key = b""
-    if xref_stream or hybrid:
-        offsets.append(start)
-        rows = struct.pack(">BIB", 0, 0, 0)
-        rows += b"".join(struct.pack(">BIB", 1, offset, 0) for offset in offsets)
-        rows = zlib.compress(rows + struct.pack(">BIB", 0, 0, 0) * sections)
-        size = 9997 + 2 * sections if sections else 5
-        dictionary = (
-            b"<< /Type /XRef /Size %d /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length %d >>"
-            % (size, len(rows))
-        )
-        data += eol.join([b"4 0 obj", dictionary, b"stream", rows, b"endstream", b"endobj", b""])
-        xref_stream_key = b"/XRefStm %d " % start
+    has_stream = xref_stream or hybrid
+    numbers = [1, 2, 3, *range(4 + has_stream, 4 + has_stream + len(before) + len(after))]
+    bodies = [*page_objects(actions, eol), *before, *after]
+    objects = [(number, pdf_object(number, body, eol)) for number, body in zip(numbers, bodies)]
+    others = objects[3 + len(before) :]
+    offsets = {}
+    for number, other in objects[: 3 + len(before)]:
+        offsets[number] = len(data)
+        data += other
+    start, stream = len(data), b""
+    # The first round finds the length of the stream, the second one the offsets behind it. That
+    # length would depend on the offsets with compression.
+    for _ in range(2):
+        end = start + len(stream)
+        for number, other in others:
+            offsets[number] = end
+            end += len(other)
+        listed = {number: offsets[number] for number in offsets if number not in unlisted}
+        if has_stream:
+            listed[4] = start
+            stream = xref_stream_object(listed, sections, eol, 0 if after else -1)
+    data += stream + b"".join(other for _, other in others)
     if not xref_stream:
-        start = len(data)
-        # Each entry has 20 bytes with its line end
-        entry_end = eol.rjust(2)
-        data += eol.join([b"xref", b"0 %d" % (len(offsets) + 1), b"0000000000 65535 f"]) + entry_end
-        data += b"".join(b"%010d 00000 n" % offset + entry_end for offset in offsets)
-        trailer = b"<< /Size %d /Root 1 0 R %s>>" % (len(offsets) + 1, xref_stream_key)
-        data += eol.join([b"trailer", trailer, b""])
+        data += xref_table(listed, b"/XRefStm %d " % start if hybrid else b"", eol)
+        start = end
     return data + eol.join([b"startxref", b"%d" % start, b"%%EOF", b""])
 
 
@@ -82,20 +116,36 @@ def xref_index(sections):
     return b"/Index [0 5" + numbers + b"]"
 
 
-def is_consistent(data):
-    """Whether the last pointer leads to a table, or to a stream with the rows that it declares.
+def objects_of(data):
+    """The numbers and offsets of the objects outside comments, strings and stream data."""
+    tokens = re.finditer(
+        rb"%[^\r\n]*|\((?:\\.|[^()\\]|\((?:\\.|[^()\\])*\))*\)"
+        rb"|\bstream[\r\n].*?endstream|\b([0-9]+) 0 obj\b",
+        data,
+        re.DOTALL,
+    )
+    return sorted((int(token.group(1)), token.start()) for token in tokens if token.group(1))
 
-    Each of them that has the offset of an object has to lead to it.
+
+def table_rows(data):
+    """The size in the last trailer, and the numbers and offsets in the tables of a file.
+
+    The size is 0 if the tables do not have as many rows.
     """
-    pointers = re.findall(rb"startxref(?:[\s\x00]|%[^\r\n]*[\r\n])+([0-9]+)", data)
-    start = int(pointers[-1])
-    if data.startswith(b"xref", start):
-        return True
-    if not data.startswith(b"4 0 obj", start):
-        return False
-    end = data.index(b"x\x9c", start)
-    size = int(re.search(rb"/Size ([0-9]+)", data[start:end]).group(1))
-    index = re.search(rb"/Index \[([0-9 ]+)\]", data[start:end])
+    size = re.search(rb"/Size ([0-9]+)", data[data.rindex(b"trailer") :]).group(1)
+    entries = re.findall(rb"([0-9]{10}) [0-9]{5} ([nf])", data)
+    rows = [(number, int(row[0])) for number, row in enumerate(entries) if row[1] == b"n"]
+    return int(size) if int(size) == len(rows) + 1 else 0, rows
+
+
+def stream_rows(data):
+    """The size, and the numbers and offsets in the cross-reference stream that data starts with.
+
+    The size is 0 if the stream does not have the rows that it declares.
+    """
+    end = re.search(rb"x[\x01\x9c]", data).start()
+    size = int(re.search(rb"/Size ([0-9]+)", data[:end]).group(1))
+    index = re.search(rb"/Index \[([0-9 ]+)\]", data[:end])
     limits = [int(number) for number in index.group(1).split()] if index else [0, size]
     numbers = [
         number
@@ -103,13 +153,32 @@ def is_consistent(data):
         for number in range(first, first + count)
     ]
     rows = zlib.decompressobj().decompress(data[end:])
-    return (
-        len(rows) == 6 * len(numbers)
-        and max(numbers) < size
-        and all(
-            kind == 0 or data.startswith(b"%d 0 obj" % number, offset)
-            for number, (kind, offset, _) in zip(numbers, struct.iter_unpack(">BIB", rows))
-        )
+    if len(rows) != 6 * len(numbers) or max(numbers) + 1 != size:
+        return 0, []
+    entries = zip(numbers, struct.iter_unpack(">BIB", rows))
+    return size, [(number, offset) for number, (kind, offset, _) in entries if kind]
+
+
+def is_consistent(data):
+    """Whether the last pointer leads to a table or stream that lists exactly the objects.
+
+    That holds for both in a hybrid file. Each object has one number and a row with its offset.
+    """
+    objects = objects_of(data)
+    pointers = re.findall(rb"startxref(?:[\s\x00]|%[^\r\n]*[\r\n])+([0-9]+)", data)
+    start = int(pointers[-1])
+    found = []
+    if data.startswith(b"xref", start):
+        found.append(table_rows(data))
+        hybrid = re.search(rb"/XRefStm ([0-9]+)", data)
+        start = int(hybrid.group(1)) if hybrid else None
+    if start is not None:
+        if not data.startswith(b"4 0 obj", start):
+            return False
+        found.append(stream_rows(data[start:]))
+    numbers = [number for number, _ in objects]
+    return numbers == list(range(1, len(objects) + 1)) and all(
+        size > len(objects) and rows == objects for size, rows in found
     )
 
 
@@ -278,7 +347,9 @@ def large_image(size):
     return png_chunk(b"IDAT", b"\x78\x01" + bytes((size << 20) - 2))
 
 
-OTHER_STREAM = b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\n"
+OTHER_STREAM = b"<< /Length 1 >>\nstream\nx\nendstream\nendobj"
+# For damaged files, which do not list it
+UNLISTED_STREAM = pdf_object(5, OTHER_STREAM, b"\n")
 
 LAUNCH = b"/OpenAction << /S /Launch /Win << /F (cmd.exe) >> >> "
 
@@ -289,6 +360,7 @@ CASES = [
         "PDF_Structure",
         {
             "1.4": pdf(),
+            "1.4, other objects behind the page": pdf(after=[OTHER_STREAM] * 4),
             "2.0": pdf(version=b"2.0"),
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
@@ -319,7 +391,7 @@ CASES = [
             "xref stream with its type in the object before it": pdf(
                 version=b"1.7",
                 xref_stream=True,
-                before=b"5 0 obj\n<< /X << /Type /XRef >> >> endobj\n",
+                before=[b"<< /X << /Type /XRef >> >> endobj"],
             ),
             "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
@@ -376,17 +448,16 @@ CASES = [
                 for count in range(16)
             },
             **{
-                f"xref stream, before {name}": pdf(version=b"1.7", xref_stream=True).replace(
-                    b"startxref", objects + b"startxref"
-                )
+                f"xref stream, before {name}": pdf(version=b"1.7", xref_stream=True, after=objects)
                 for name, objects in [
-                    ("500 other streams", OTHER_STREAM * 500),
-                    (
-                        "a title with its type",
-                        b"5 0 obj\n<< /Title (a\n/Type /XRef\n) >>\nendobj\n",
-                    ),
+                    ("another stream", [OTHER_STREAM]),
+                    ("500 other streams", [OTHER_STREAM] * 500),
+                    ("a title with its type", [b"<< /Title (a\n/Type /XRef\n) >>\nendobj"]),
                 ]
             },
+            "1.5 hybrid, other objects around the stream": pdf(
+                version=b"1.5", hybrid=True, before=[OTHER_STREAM], after=[OTHER_STREAM] * 2
+            ),
             **{
                 f"xref stream with {name}": pdf(version=b"1.7", xref_stream=True).replace(old, new)
                 for name, old, new in [
@@ -444,16 +515,14 @@ CASES = [
                             ("an empty stream with its end", b">>\nstream\n\nendstream\nendobj"),
                         ]
                     ),
-                    (
-                        "the next object on the line of endobj",
-                        b"endstream\nendobj\nstartxref",
-                        b"endstream\nendobj 5 0 obj 1 endobj\nstartxref",
-                    ),
                     ("a comment behind its data", b"endstream\n", b"endstream % end\n"),
                     ("endobj on the line of endstream", b"endstream\nendobj", b"endstream endobj"),
                     ("CR LF line ends", b"endstream\nendobj\n", b"endstream\r\nendobj\r\n"),
                 ]
             },
+            "xref stream with the next object on the line of endobj": pdf(
+                version=b"1.7", xref_stream=True, after=[b"1 endobj"]
+            ).replace(b"endobj\n5 0 obj\n1", b"endobj 5 0 obj 1"),
             "updated, two tables and pointers": updated_pdf(),
         },
         {
@@ -568,10 +637,7 @@ CASES = [
             ),
             "xref stream dictionary without its stream, before another stream": cut(
                 pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
-            ).replace(
-                b"startxref",
-                b"5 0 obj\n<< /Length 1 >>\nstream\nx\nendstream\nendobj\nstartxref",
-            ),
+            ).replace(b"startxref", UNLISTED_STREAM + b"startxref"),
             "xref stream data only in a comment": cut(
                 pdf(version=b"1.7", xref_stream=True), b"stream\nx", b"endobj\nstartxref"
             ).replace(b"endobj\nstartxref", b"% stream\n% endstream\nendobj\nstartxref"),
@@ -605,7 +671,7 @@ CASES = [
                     pdf(version=b"1.7", xref_stream=True), b"\nstream\nx", b"endobj\nstartxref"
                 )
                 .replace(b"/Type /XRef", b"/Type /XRef" + key)
-                .replace(b"startxref", OTHER_STREAM + b"startxref")
+                .replace(b"startxref", UNLISTED_STREAM + b"startxref")
                 for name, key in [
                     ("", b""),
                     (" with a string", b" /ID [(x)]"),
@@ -614,12 +680,12 @@ CASES = [
             },
             "xref dictionary on one line with a comment, before another stream": cut(
                 pdf(version=b"1.7", xref_stream=True), b"\nstream\nx", b"endobj\nstartxref"
-            ).replace(b"endobj\nstartxref", b"endobj % end\n" + OTHER_STREAM + b"startxref"),
+            ).replace(b"endobj\nstartxref", b"endobj % end\n" + UNLISTED_STREAM + b"startxref"),
             **{
                 f"xref stream without an end, {name}": pdf(version=b"1.7", xref_stream=True)
                 .replace(b"endstream\n", b"")
                 .replace(b"4 0 obj\n<<", b"4 0 obj\n<<" + comment)
-                .replace(b"startxref", OTHER_STREAM + b"startxref")
+                .replace(b"startxref", UNLISTED_STREAM + b"startxref")
                 for name, comment in [
                     ("before another stream", b""),
                     ("with the word in a comment", b"\n/Type /XRef % endstream\n"),
@@ -1063,6 +1129,45 @@ CASES = [
     ),
 ]
 
+# Files that is_consistent() has to refuse, although each row that they have is right
+INCONSISTENT = {
+    **{
+        f"{kind}, {name}": pdf(after=[OTHER_STREAM] * count, unlisted=unlisted, **options)
+        for kind, count, options in [
+            ("table", 4, {}),
+            ("xref stream", 3, {"version": b"1.7", "xref_stream": True}),
+            ("hybrid", 3, {"version": b"1.5", "hybrid": True}),
+        ]
+        for name, unlisted in [
+            ("no row for the last object", (7,)),
+            ("a free row for an object in the middle", (6,)),
+            ("no row for the objects behind the page", (5, 6, 7)),
+        ]
+    },
+    "hybrid, an object only in its table": pdf(version=b"1.5", hybrid=True).replace(
+        b"/Size 5 /W", b"/Size 4 /W"
+    ),
+    "xref stream, the same object twice": pdf(
+        version=b"1.7", xref_stream=True, after=[OTHER_STREAM] * 2
+    ).replace(b"6 0 obj", b"5 0 obj"),
+    "xref stream, an object that no row can name": pdf(version=b"1.7", xref_stream=True).replace(
+        b"startxref", UNLISTED_STREAM + b"startxref"
+    ),
+}
+
+
+def check_fixtures():
+    """The number of checks of the PDF samples themselves, and of those that failed."""
+    matching = next(samples for _, rule, samples, _ in CASES if rule == "PDF_Structure")
+    failures = 0
+    for expected, samples in ((True, matching), (False, INCONSISTENT)):
+        for name, data in samples.items():
+            if is_consistent(data) != expected:
+                failures += 1
+                wanted = "should list" if expected else "should not count as a file that lists"
+                print(f"FAIL PDF sample: {name} {wanted} all its objects")
+    return len(matching) + len(INCONSISTENT), failures
+
 
 def scan(rule_file, rule, sample, description):
     """Report whether the rule matches; description names the scan if it fails."""
@@ -1080,7 +1185,7 @@ def scan(rule_file, rule, sample, description):
 
 
 def main():
-    failures = checks = 0
+    checks, failures = check_fixtures()
     with tempfile.TemporaryDirectory() as directory:
         rule_file, sample = Path(directory, "check.yar"), Path(directory, "sample.bin")
         for path, rule, matching, other in CASES:
@@ -1090,11 +1195,6 @@ def main():
             )
             for expected, samples in ((True, matching), (False, other)):
                 for name, data in samples.items():
-                    if expected and rule == "PDF_Structure":
-                        checks += 1
-                        if not is_consistent(data):
-                            failures += 1
-                            print(f"FAIL {rule}: {name} has wrong offsets or rows")
                     sample.write_bytes(data)
                     checks += 1
                     description = f"{path}, {rule}, sample '{name}'"
