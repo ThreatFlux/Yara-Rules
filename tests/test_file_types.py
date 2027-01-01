@@ -8,6 +8,7 @@ command, and compared with the expected result. Set YARA to use another binary.
 import gzip
 import io
 import os
+import re
 import shlex
 import struct
 import subprocess
@@ -24,18 +25,24 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 YARA = shlex.split(os.environ.get("YARA", "")) or ["yara"]
 
 
-def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False):
-    """A one-page PDF, with a cross-reference table, a stream (PDF 1.5+) or both."""
+def pdf(
+    actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False, eol=b"\n", before=b""
+):
+    """A one-page PDF, with a cross-reference table, a stream (PDF 1.5+) or both.
+
+    Each line ends with eol, and the bytes in before stand in front of the stream object.
+    """
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R " + actions + b">>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] >>",
     ]
-    data = b"%PDF-" + version + b"\n" + b"%" + b"x" * padding + b"\n"
+    data = eol.join([b"%PDF-" + version, b"%" + b"x" * padding, b""])
     offsets = []
     for number, body in enumerate(objects, 1):
         offsets.append(len(data))
-        data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+        data += eol.join([b"%d 0 obj" % number, body, b"endobj", b""])
+    data += before
     start = len(data)
     xref_stream_key = b""
     if xref_stream or hybrid:
@@ -43,18 +50,36 @@ def pdf(actions=b"", version=b"1.4", xref_stream=False, padding=0, hybrid=False)
         rows = struct.pack(">BIB", 0, 0, 0)
         rows += b"".join(struct.pack(">BIB", 1, offset, 0) for offset in offsets)
         rows = zlib.compress(rows)
-        data += (
-            b"4 0 obj\n<< /Type /XRef /Size 5 /W [1 4 1] /Root 1 0 R "
-            b"/Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream\nendobj\n"
-            % (len(rows), rows)
+        dictionary = (
+            b"<< /Type /XRef /Size 5 /W [1 4 1] /Root 1 0 R /Filter /FlateDecode /Length %d >>"
+            % len(rows)
         )
+        data += eol.join([b"4 0 obj", dictionary, b"stream", rows, b"endstream", b"endobj", b""])
         xref_stream_key = b"/XRefStm %d " % start
     if not xref_stream:
         start = len(data)
-        data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(offsets) + 1)
-        data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-        data += b"trailer\n<< /Size %d /Root 1 0 R %s>>\n" % (len(offsets) + 1, xref_stream_key)
-    return data + b"startxref\n%d\n%%%%EOF\n" % start
+        # Each entry has 20 bytes with its line end
+        entry_end = eol.rjust(2)
+        data += eol.join([b"xref", b"0 %d" % (len(offsets) + 1), b"0000000000 65535 f"]) + entry_end
+        data += b"".join(b"%010d 00000 n" % offset + entry_end for offset in offsets)
+        trailer = b"<< /Size %d /Root 1 0 R %s>>" % (len(offsets) + 1, xref_stream_key)
+        data += eol.join([b"trailer", trailer, b""])
+    return data + eol.join([b"startxref", b"%d" % start, b"%%EOF", b""])
+
+
+def has_right_offsets(data):
+    """Whether the last pointer leads to a table, or to a stream that leads to each object."""
+    pointers = re.findall(rb"startxref(?:[\s\x00]|%[^\r\n]*[\r\n])+([0-9]+)", data)
+    start = int(pointers[-1])
+    if data.startswith(b"xref", start):
+        return True
+    if not data.startswith(b"4 0 obj", start):
+        return False
+    rows = zlib.decompressobj().decompress(data[data.index(b"x\x9c", start) :])
+    offsets = [offset for _, offset, _ in struct.iter_unpack(">BIB", rows)][1:]
+    return all(
+        data.startswith(b"%d 0 obj" % number, offset) for number, offset in enumerate(offsets, 1)
+    )
 
 
 def updated_pdf():
@@ -233,7 +258,9 @@ CASES = [
             "2.0": pdf(version=b"2.0"),
             "1.7 with an xref stream": pdf(version=b"1.7", xref_stream=True),
             "1.5 hybrid, with a table and a stream": pdf(version=b"1.5", hybrid=True),
-            "CR line ends": pdf().replace(b"\n", b"\r"),
+            "CR line ends": pdf(eol=b"\r"),
+            "CRLF line ends": pdf(eol=b"\r\n"),
+            "1.5 hybrid, CRLF line ends": pdf(version=b"1.5", hybrid=True, eol=b"\r\n"),
             "spaces before trailer and startxref": pdf()
             .replace(b"trailer\n", b" \t trailer\n")
             .replace(b"startxref\n", b"  startxref\n"),
@@ -253,11 +280,12 @@ CASES = [
             "xref stream, NUL in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type\x00/XRef"
             ),
-            "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True).replace(
-                b"\n", b"\r"
-            ),
-            "xref stream, CRLF line ends": pdf(version=b"1.7", xref_stream=True).replace(
-                b"\n", b"\r\n"
+            "xref stream, CR line ends": pdf(version=b"1.7", xref_stream=True, eol=b"\r"),
+            "xref stream, CRLF line ends": pdf(version=b"1.7", xref_stream=True, eol=b"\r\n"),
+            "xref stream with its type in the object before it": pdf(
+                version=b"1.7",
+                xref_stream=True,
+                before=b"5 0 obj\n<< /X << /Type /XRef >> >> endobj\n",
             ),
             "xref stream, comment in the type": pdf(version=b"1.7", xref_stream=True).replace(
                 b"/Type /XRef", b"/Type % stream\n/XRef"
@@ -347,11 +375,6 @@ CASES = [
                         ]
                     ),
                     ("spaces before endstream", b"endstream\n", b"  endstream\n"),
-                    (
-                        "its type in the object before it",
-                        b"\nendobj\n4 0 obj",
-                        b"\nendobj\n5 0 obj\n<< /X << /Type /XRef >> >> endobj\n4 0 obj",
-                    ),
                     ("endstream behind the data", b"\nendstream\n", b"endstream\n"),
                     (
                         "endstream behind the data, comment before the pointer",
@@ -383,6 +406,8 @@ CASES = [
                             ("endstream endobj", b"endstream endobj"),
                             ("endstream and endobj", b"endstream\nendobj"),
                             ("a dictionary and endobj", b"<< /A 1 >>\nendobj"),
+                            ("an empty stream", b"<< /A 1 >>\nstream\nendstream"),
+                            ("an empty stream with its end", b">>\nstream\n\nendstream\nendobj"),
                         ]
                     ),
                     (
@@ -518,18 +543,23 @@ CASES = [
             ).replace(b"endobj\nstartxref", b"% stream\n% endstream\nendobj\nstartxref"),
             **{
                 f"xref stream without data, {name}": cut(
-                    pdf(version=b"1.7", xref_stream=True), start, b"\nendstream"
+                    pdf(version=b"1.7", xref_stream=True, eol=eol), start, eol + b"endstream"
                 )
-                .replace(b"/Root 1 0 R", b"/Root 1 0 R" + key)
-                .replace(b"\n", line_end)
-                for name, start, key, line_end in [
-                    ("one LF between the markers", b"\nx\x9c", b"", b"\n"),
-                    ("two LFs between the markers", b"x\x9c", b"", b"\n"),
-                    ("one CRLF between the markers", b"\nx\x9c", b"", b"\r\n"),
-                    ("two CRLFs between the markers", b"x\x9c", b"", b"\r\n"),
-                    ("markers in a string", b"x\x9c", b" /ID [(>>\nstream\nx)]", b"\n"),
+                for name, eol, start in [
+                    ("one LF between the markers", b"\n", b"\nx\x9c"),
+                    ("two LFs between the markers", b"\n", b"x\x9c"),
+                    ("one CRLF between the markers", b"\r\n", b"\r\nx\x9c"),
+                    ("two CRLFs between the markers", b"\r\n", b"x\x9c"),
                 ]
             },
+            "xref stream without data, but with some in a string": cut(
+                pdf(version=b"1.7", xref_stream=True), b"x\x9c", b"\nendstream"
+            ).replace(b"/Root 1 0 R", b"/Root 1 0 R /ID [(>>\nstream\nx)]"),
+            "xref stream without data, comments around it": cut(
+                pdf(version=b"1.7", xref_stream=True), b"\nx\x9c", b"\nendstream"
+            )
+            .replace(b"stream\nendstream", b"% data\nstream\nendstream % end")
+            .replace(b"endobj\nstartxref", b"endobj % end\n\nstartxref"),
             "xref stream without an end": pdf(version=b"1.7", xref_stream=True).replace(
                 b"endstream\n", b""
             ),
@@ -1013,6 +1043,11 @@ def main():
             )
             for expected, samples in ((True, matching), (False, other)):
                 for name, data in samples.items():
+                    if expected and rule == "PDF_Structure":
+                        checks += 1
+                        if not has_right_offsets(data):
+                            failures += 1
+                            print(f"FAIL {rule}: {name} has a wrong offset")
                     sample.write_bytes(data)
                     checks += 1
                     description = f"{path}, {rule}, sample '{name}'"

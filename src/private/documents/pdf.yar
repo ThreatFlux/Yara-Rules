@@ -30,12 +30,14 @@ private rule PDF_Structure
         $long_comment = /([\r\n]|[0-9\s\x00]{20}\])([^%(\r\n]|\(([^\\()]|\\.|\(([^\\()]|\\.)*\))*\))*%[^\r\n]*\[[0-9 \t\x00]{400}/
         // The end of a dictionary with the start of its data
         $data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]/
-        // The same, with no data before the end marker. Both can share one line end.
-        $no_data = />>([\s\x00]|%[^\r\n]*[\r\n])*stream[\r\n]\s*endstream/
         // The end of an object with data, which the next object or section has to follow.
         // Otherwise it is text in a string or in a comment. At the start of a line it is not in
         // a comment, so there the next object can also be on the same line.
         $stream_end = /[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
+        // The same with no data before it. One line end can end the line of stream and begin
+        // the end of the object, so this starts at the marker. What follows the object ties it
+        // to that end, because a string in the dictionary can have both markers too.
+        $no_data = /[\s\x00>]stream[\r\n]\s*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
         // The same, the end of any other object, or the header, up to the next object
         $object_end = /^%PDF-[^\r\n]*[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*[0-9]+\s+[0-9]+\s+obj|[\r\n][ \t]*endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^ \t\r\n%(]endstream([\s\x00]|%[^\r\n]*[\r\n])*endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[\r\n][ \t\x00]*endobj([\s\x00]|%[^\r\n]*[\r\n])+([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)|[^\r\n]endobj[ \t\x00]*(%[^\r\n]*)?[\r\n]([\s\x00]|%[^\r\n]*[\r\n])*([0-9]+\s+[0-9]+\s+obj|startxref|xref|trailer)/
 
